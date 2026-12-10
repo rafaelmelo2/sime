@@ -10,7 +10,10 @@ function run(events: SimeEvent[]): ScreenState {
 }
 
 const texts = (state: ScreenState) =>
-  state.history.map((item) => ("text" in item ? item.text : `tool:${item.tool}:${item.isNested}`));
+  state.history.map((item) => {
+    if (item.kind === "tool") return `tool:${item.tool}:${item.isNested}`;
+    return "text" in item ? item.text : item.kind;
+  });
 
 test("agent.started e agent.completed viram linhas curtas", () => {
   const state = run([

@@ -23,13 +23,19 @@ function InlineText({ text }: { text: string }): ReactNode {
 
 function Segment({ segment }: { segment: InlineSegment }): ReactNode {
   if (segment.kind === "bold") return <Text bold>{segment.text}</Text>;
+  if (segment.kind === "italic") return <Text italic>{segment.text}</Text>;
   if (segment.kind === "code") return <Text color={CODE_COLOR}>{segment.text}</Text>;
   return <Text>{segment.text}</Text>;
 }
 
-function CodeBlock({ lines }: { lines: readonly string[] }): ReactNode {
+function CodeBlock({ language, lines }: { language: string; lines: readonly string[] }): ReactNode {
   return (
     <Box borderStyle="round" borderColor="gray" paddingX={1} flexDirection="column">
+      {language !== "" && (
+        <Text dimColor bold>
+          {language}
+        </Text>
+      )}
       {lines.map((line, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: linhas de código podem repetir
         <Text key={index} color={CODE_COLOR}>
@@ -43,19 +49,19 @@ function CodeBlock({ lines }: { lines: readonly string[] }): ReactNode {
 function BlockView({ block }: { block: MarkdownBlock }): ReactNode {
   if (block.kind === "heading") {
     return (
-      <Text bold color={HEADING_COLOR}>
+      <Text bold underline={block.level === 1} color={HEADING_COLOR}>
         {block.text}
       </Text>
     );
   }
-  if (block.kind === "code") return <CodeBlock lines={block.lines} />;
+  if (block.kind === "code") return <CodeBlock language={block.language} lines={block.lines} />;
   if (block.kind === "list") {
     return (
       <Box flexDirection="column">
         {block.items.map((item, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: itens podem repetir
           <Box key={index}>
-            <Text>{"• "}</Text>
+            <Text color={HEADING_COLOR}>{block.ordered ? `${index + 1}. ` : "• "}</Text>
             <InlineText text={item} />
           </Box>
         ))}

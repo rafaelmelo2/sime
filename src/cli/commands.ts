@@ -2,6 +2,7 @@ import type { Harness, ProviderChoice } from "../harness/types.ts";
 import { runAgents, runPermissions } from "./agent-commands.ts";
 import { runCompact, runContext, runMemory } from "./context-commands.ts";
 import { formatCost, formatUsd, totalCostUsd } from "./cost-format.ts";
+import { runMcp } from "./mcp-commands.ts";
 
 /** `silent`: o comando já avisou por evento e não há resposta a mostrar. */
 export type CommandResult =
@@ -22,6 +23,7 @@ const HELP_TEXT = [
   "  /resume    lista as sessões; /resume 2 retoma a 2ª",
   "  /status    sessão, workspace, provedor, modelo e custo",
   "  /cost      tokens por provedor e custo da sessão em US$",
+  "  /mcp       servidores MCP e suas ferramentas",
   "  /model     /model local ou /model opus",
   "  /context   índice do projeto e trechos da última mensagem; /context reindex",
   "  /memory    lista; add <texto>, confirm <id>, edit <id> <texto>, forget <id>",
@@ -59,6 +61,8 @@ export function executeCommand(line: string, harness: Harness): CommandResult {
       return reply(formatStatus(harness));
     case "/cost":
       return reply(formatCost(harness));
+    case "/mcp":
+      return runMcp(harness.getMcpServers());
     case "/model":
       return runModel(harness, args[0]);
     case "/context":

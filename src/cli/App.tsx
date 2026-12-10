@@ -1,13 +1,17 @@
 import { Box, Static, Text, useApp, useInput } from "ink";
 import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
+import packageJson from "../../package.json" with { type: "json" };
 import type { ApprovalDecision } from "../harness/approvals.ts";
-import type { Harness, HarnessStatus } from "../harness/types.ts";
+import type { Harness } from "../harness/types.ts";
 import { formatPlan } from "./agent-format.ts";
 import { executeCommand, isCommand } from "./commands.ts";
-import { HistoryItem, PendingToolLine } from "./history-item.tsx";
+import { totalCostUsd } from "./cost-format.ts";
+import { HistoryItem, PendingToolLine, PlanText } from "./history-item.tsx";
 import { InputLine } from "./input-line.tsx";
-import { createScreenState, formatIndexProgress, reduceScreen } from "./screen-state.ts";
+import { createScreenState, reduceScreen } from "./screen-state.ts";
 import { Spinner } from "./spinner.tsx";
+import { buildStatusSegments } from "./status-format.ts";
+import { truncate } from "./tool-format.ts";
 
 const APPROVAL_KEYS: Readonly<Record<string, ApprovalDecision>> = {
   s: "once",
@@ -16,8 +20,11 @@ const APPROVAL_KEYS: Readonly<Record<string, ApprovalDecision>> = {
   n: "deny",
 };
 
-function formatHeader(status: HarnessStatus): string {
-  return `sime  ${status.workspace}  ${status.modelId}`;
+const VERSION = packageJson.version;
+const SUMMARY_MAX_LENGTH = 200;
+
+function headerFields(status: { workspace: string; modelId: string }) {
+  return { workspace: status.workspace, modelId: status.modelId };
 }
 
 export function App({ harness }: { harness: Harness }): ReactNode {
@@ -27,13 +34,12 @@ export function App({ harness }: { harness: Harness }): ReactNode {
   const exitArmed = useRef(false);
 
   useEffect(() => {
-    dispatch({ kind: "header", text: formatHeader(harness.getStatus()) });
+    dispatch({ kind: "header", ...headerFields(harness.getStatus()) });
     return harness.bus.onAny((event) => {
       dispatch({ kind: "event", event });
       const fresh = harness.getStatus();
       setStatus(fresh);
-      if (event.type.startsWith("session."))
-        dispatch({ kind: "header", text: formatHeader(fresh) });
+      if (event.type.startsWith("session.")) dispatch({ kind: "header", ...headerFields(fresh) });
     });
   }, [harness]);
 
@@ -83,23 +89,40 @@ export function App({ harness }: { harness: Harness }): ReactNode {
   return (
     <Box flexDirection="column">
       <Static key={screen.epoch} items={[...screen.history]}>
-        {(item) => <HistoryItem key={item.id} item={item} />}
+        {(item) => <HistoryItem key={item.id} item={item} version={VERSION} />}
       </Static>
       {screen.pendingTools.map((pending) => (
         <PendingToolLine key={pending.callId} pending={pending} />
       ))}
-      {screen.plan && <Text color="cyan">{formatPlan(screen.plan)}</Text>}
-      {screen.streaming !== "" && <Text>{screen.streaming}</Text>}
+      {screen.plan && <PlanText text={formatPlan(screen.plan)} />}
+      {screen.streaming !== "" && (
+        <Box marginTop={1} paddingLeft={2}>
+          <Text>{screen.streaming}</Text>
+        </Box>
+      )}
       {screen.approval && (
         <ApprovalPrompt tool={screen.approval.tool} summary={screen.approval.summary} />
       )}
-      {screen.indexProgress && <Text dimColor>{formatIndexProgress(screen.indexProgress)}</Text>}
-      {status.isBusy && <Spinner label="Trabalhando... (Esc cancela)" />}
       <InputLine isActive={screen.approval === null} onSubmit={submit} />
-      <Text dimColor>
-        /help comandos · Ctrl+O saída das ferramentas{" "}
-        {screen.expandOutput ? "(ligada)" : "(desligada)"}
-      </Text>
+      <StatusBar
+        isBusy={status.isBusy}
+        text={buildStatusSegments({
+          provider: status.provider,
+          modelId: status.modelId,
+          costUsd: totalCostUsd(harness.getUsageTotals()),
+          indexProgress: screen.indexProgress,
+          expandOutput: screen.expandOutput,
+        }).join(" · ")}
+      />
+    </Box>
+  );
+}
+
+function StatusBar({ isBusy, text }: { isBusy: boolean; text: string }): ReactNode {
+  return (
+    <Box paddingX={1} gap={1}>
+      {isBusy && <Spinner label="Trabalhando…" />}
+      <Text dimColor>{text}</Text>
     </Box>
   );
 }
@@ -107,9 +130,11 @@ export function App({ harness }: { harness: Harness }): ReactNode {
 function ApprovalPrompt({ tool, summary }: { tool: string; summary: string }): ReactNode {
   return (
     <Box flexDirection="column" borderStyle="round" borderColor="yellow" paddingX={1}>
-      <Text color="yellow">{`Aprovar ${tool}?`}</Text>
-      <Text>{summary}</Text>
-      <Text dimColor>s = sim, uma vez · a = sempre neste workspace · n = não</Text>
+      <Text color="yellow" bold>
+        {`⚠ Aprovar ${tool}?`}
+      </Text>
+      <Text>{truncate(summary, SUMMARY_MAX_LENGTH)}</Text>
+      <Text dimColor>s uma vez · a sempre neste projeto · n negar</Text>
     </Box>
   );
 }

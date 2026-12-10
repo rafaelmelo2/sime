@@ -1,9 +1,9 @@
-export type InlineSegment = Readonly<{ kind: "text" | "bold" | "code"; text: string }>;
+export type InlineSegment = Readonly<{ kind: "text" | "bold" | "italic" | "code"; text: string }>;
 
 export type MarkdownBlock =
   | Readonly<{ kind: "heading"; level: number; text: string }>
   | Readonly<{ kind: "code"; language: string; lines: readonly string[] }>
-  | Readonly<{ kind: "list"; items: readonly string[] }>
+  | Readonly<{ kind: "list"; ordered: boolean; items: readonly string[] }>
   | Readonly<{ kind: "paragraph"; text: string }>;
 
 type ParsedBlock = Readonly<{ block: MarkdownBlock | null; nextIndex: number }>;
@@ -11,7 +11,9 @@ type ParsedBlock = Readonly<{ block: MarkdownBlock | null; nextIndex: number }>;
 const FENCE_PATTERN = /^\s*```(\w*)\s*$/;
 const HEADING_PATTERN = /^(#{1,6})\s+(.*)$/;
 const LIST_PATTERN = /^\s*(?:[-*]|\d+\.)\s+(.*)$/;
-const INLINE_PATTERN = /(\*\*[^*]+\*\*|`[^`]+`)/;
+const ORDERED_PATTERN = /^\s*\d+\.\s/;
+// Itálico com _ só fora de palavras, para não quebrar nomes como snake_case.
+const INLINE_PATTERN = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|(?<!\w)_[^_\s][^_]*_(?!\w))/;
 
 /** Só trata Markdown como texto: nada de HTML, links ou imagens (saída de modelo não é confiável). */
 export function parseMarkdown(source: string): MarkdownBlock[] {
@@ -58,7 +60,8 @@ function parseList(lines: readonly string[], start: number): ParsedBlock {
     index += 1;
     match = LIST_PATTERN.exec(lines[index] ?? "");
   }
-  return { block: { kind: "list", items }, nextIndex: index };
+  const ordered = ORDERED_PATTERN.test(lines[start] ?? "");
+  return { block: { kind: "list", ordered, items }, nextIndex: index };
 }
 
 function startsOtherBlock(line: string): boolean {
@@ -94,6 +97,10 @@ function toSegment(part: string): InlineSegment {
   if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
     return { kind: "bold", text: part.slice(2, -2) };
   }
+  const isItalic =
+    part.length > 2 &&
+    ((part.startsWith("*") && part.endsWith("*")) || (part.startsWith("_") && part.endsWith("_")));
+  if (isItalic) return { kind: "italic", text: part.slice(1, -1) };
   if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
     return { kind: "code", text: part.slice(1, -1) };
   }

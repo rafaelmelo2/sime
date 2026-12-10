@@ -1,6 +1,8 @@
 import { Box, Text, useInput } from "ink";
 import { type ReactNode, useRef, useState } from "react";
 
+const PLACEHOLDER = "Pergunte ou peça algo…";
+
 type InputLineProps = Readonly<{ isActive: boolean; onSubmit: (line: string) => void }>;
 
 /** Linha de edição mínima: sem cursor móvel, só anexar, apagar e navegar pelo histórico. */
@@ -37,10 +39,11 @@ export function InputLine({ isActive, onSubmit }: InputLineProps): ReactNode {
   );
 
   return (
-    <Box>
-      <Text color="green">{"> "}</Text>
+    <Box borderStyle="round" borderColor={isActive ? "cyan" : "gray"} paddingX={1}>
+      <Text color="cyan">{"› "}</Text>
       <Text>{text}</Text>
       <Text inverse> </Text>
+      {text === "" && <Text dimColor>{PLACEHOLDER}</Text>}
     </Box>
   );
 }

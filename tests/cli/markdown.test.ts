@@ -7,7 +7,7 @@ describe("parseMarkdown", () => {
     expect(blocks).toEqual([
       { kind: "heading", level: 1, text: "Oi" },
       { kind: "paragraph", text: "texto\nlinha" },
-      { kind: "list", items: ["a", "b"] },
+      { kind: "list", ordered: false, items: ["a", "b"] },
       { kind: "code", language: "ts", lines: ["const x = 1;"] },
     ]);
   });
@@ -21,6 +21,12 @@ describe("parseMarkdown", () => {
   });
 });
 
+test("lista numerada é marcada como ordenada", () => {
+  expect(parseMarkdown("1. um\n2. dois")).toEqual([
+    { kind: "list", ordered: true, items: ["um", "dois"] },
+  ]);
+});
+
 describe("parseInline", () => {
   test("separa negrito e código inline", () => {
     expect(parseInline("um **forte** e `cod`")).toEqual([
@@ -28,6 +34,15 @@ describe("parseInline", () => {
       { kind: "bold", text: "forte" },
       { kind: "text", text: " e " },
       { kind: "code", text: "cod" },
+    ]);
+  });
+
+  test("itálico com * e _, sem quebrar snake_case", () => {
+    expect(parseInline("*a* e _b_ e snake_case_nome")).toEqual([
+      { kind: "italic", text: "a" },
+      { kind: "text", text: " e " },
+      { kind: "italic", text: "b" },
+      { kind: "text", text: " e snake_case_nome" },
     ]);
   });
 });

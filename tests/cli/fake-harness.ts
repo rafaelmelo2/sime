@@ -60,6 +60,7 @@ export function createFakeHarness(): FakeHarness {
     selectProvider: (choice) => calls.push(`provider:${choice}`),
     getStatus: status,
     getUsageTotals: () => usage,
+    getMcpServers: () => [],
     getContextStats: () => null,
     getLastContext: () => null,
     reindexWorkspace: async () => {

@@ -9,14 +9,15 @@ import {
   isPlanFinished,
   type PlanView,
 } from "./agent-format.ts";
-import { OUTPUT_MAX_LENGTH, summarizeToolInput, truncate } from "./tool-format.ts";
+import { formatToolCall, OUTPUT_MAX_LENGTH, truncate } from "./tool-format.ts";
 
 export type ScreenItem =
   | Readonly<{
       id: number;
-      kind: "header" | "user" | "assistant" | "notice" | "error" | "agent" | "plan";
+      kind: "user" | "assistant" | "notice" | "error" | "agent" | "plan";
       text: string;
     }>
+  | Readonly<{ id: number; kind: "header"; workspace: string; modelId: string }>
   | Readonly<{
       id: number;
       kind: "tool";
@@ -53,7 +54,7 @@ export type ScreenState = Readonly<{
 
 export type ScreenAction =
   | Readonly<{ kind: "event"; event: SimeEvent }>
-  | Readonly<{ kind: "header"; text: string }>
+  | Readonly<{ kind: "header"; workspace: string; modelId: string }>
   | Readonly<{ kind: "notice"; text: string }>
   | Readonly<{ kind: "toggle-output" }>;
 
@@ -71,15 +72,20 @@ export function createScreenState(): ScreenState {
   };
 }
 
-type TextKind = "header" | "user" | "assistant" | "notice" | "error" | "agent" | "plan";
+type TextKind = "user" | "assistant" | "notice" | "error" | "agent" | "plan";
 
 function addText(state: ScreenState, kind: TextKind, text: string): ScreenState {
   const item: ScreenItem = { id: state.nextId, kind, text };
   return { ...state, history: [...state.history, item], nextId: state.nextId + 1 };
 }
 
+function addHeader(state: ScreenState, workspace: string, modelId: string): ScreenState {
+  const item: ScreenItem = { id: state.nextId, kind: "header", workspace, modelId };
+  return { ...state, history: [...state.history, item], nextId: state.nextId + 1 };
+}
+
 export function reduceScreen(state: ScreenState, action: ScreenAction): ScreenState {
-  if (action.kind === "header") return addText(state, "header", action.text);
+  if (action.kind === "header") return addHeader(state, action.workspace, action.modelId);
   if (action.kind === "notice") return addText(state, "notice", action.text);
   if (action.kind === "toggle-output") return { ...state, expandOutput: !state.expandOutput };
   return reduceEvent(state, action.event);
@@ -114,7 +120,7 @@ function reduceEvent(state: ScreenState, event: SimeEvent): ScreenState {
     case "turn.cancelled":
       return addText(flushPlan({ ...state, streaming: "" }), "notice", "Turno cancelado.");
     case "turn.failed":
-      return addText(flushPlan({ ...state, streaming: "" }), "error", `Falha: ${event.message}`);
+      return addText(flushPlan({ ...state, streaming: "" }), "error", event.message);
     default:
       return reduceToolOrApproval(state, event);
   }
@@ -126,7 +132,7 @@ function reduceToolOrApproval(state: ScreenState, event: SimeEvent): ScreenState
       const pending = {
         callId: event.callId,
         tool: event.tool,
-        summary: summarizeToolInput(event.input),
+        summary: formatToolCall(event.tool, event.input),
         isNested: event.agentRunId !== undefined,
       };
       return { ...state, pendingTools: [...state.pendingTools, pending] };
