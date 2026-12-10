@@ -38,6 +38,9 @@ A SPEC §16 adia a escolha de stack até a pesquisa da Fase 0. A pesquisa cobriu
 
 ## A validar antes da Fase 1
 
+Validado em 10/12/2026; resultados no ADR 0002. Pendências "Em aberto" também decididas lá.
+
+
 - Medir VRAM real do Qwen3.5-4B com 16k de contexto (simular 4 GB na máquina de 6 GB).
 - Testar FTS5 e `loadExtension` (sqlite-vec) no `bun:sqlite` no Linux.
 - Confirmar o comportamento de inotify em `/mnt/c` no WSL2.

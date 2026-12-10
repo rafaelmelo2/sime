@@ -677,6 +677,8 @@ Estrutura de dados locais:
 
 ### Fase 1 — Foundation
 
+Concluída em 10/12/2026 (ver `docs/decisions/0002-fundacao-fase-1.md`).
+
 - Instalador.
 - Setup automático.
 - Detecção de hardware.
