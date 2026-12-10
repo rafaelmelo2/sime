@@ -3,9 +3,9 @@ import type { AssembledContext, ContextEngine, ContextReference } from "../conte
 import { estimateTokens } from "../context/types.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { MemoryRecord, MemoryStore } from "../memory/types.ts";
+import { LOCAL_MAX_OUTPUT_TOKENS } from "../providers/limits.ts";
 import type { ChatMessage } from "../providers/types.ts";
 import type { ToolRegistry } from "../tools/types.ts";
-import { MAX_OUTPUT_TOKENS } from "./agent-loop.ts";
 import { fitHistoryToBudget } from "./history-budget.ts";
 
 export const OVERVIEW_FRACTION = 0.06;
@@ -115,7 +115,8 @@ export function createContextSession(options: ContextSessionOptions): ContextSes
 
   function historyBudget(kind: ProviderKind, system: string): number {
     if (kind === "remote") return REMOTE_HISTORY_TOKENS;
-    const fixed = estimateTokens(system) + toolSpecTokens + MAX_OUTPUT_TOKENS + retrievedTokens;
+    const fixed =
+      estimateTokens(system) + toolSpecTokens + LOCAL_MAX_OUTPUT_TOKENS + retrievedTokens;
     return Math.max(0, contextTokens - fixed);
   }
 

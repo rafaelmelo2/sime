@@ -69,6 +69,25 @@ describe("executeCommand", () => {
     expect(text).toContain("modelo-x");
   });
 
+  test("/cost e /status mostram tokens por provedor e custo com 4 casas", () => {
+    const harness = createFakeHarness();
+    const bucket = {
+      steps: 2,
+      inputTokens: 10,
+      outputTokens: 20,
+      cacheWriteTokens: 3,
+      cacheReadTokens: 4,
+    };
+    harness.setUsage({
+      local: { ...bucket, costUsd: 0 },
+      remote: { ...bucket, costUsd: 0.12345 },
+    });
+    const cost = replyText("/cost", harness);
+    expect(cost).toContain("Claude Opus: 2 passos, 10 entrada, 20 saída");
+    expect(cost).toContain("Custo total: US$ 0.1235");
+    expect(replyText("/status", harness)).toContain("Custo da sessão: US$ 0.1235");
+  });
+
   test("/agents lista agentes, origem e avisos", () => {
     const harness = createFakeHarness();
     expect(replyText("/agents", harness)).toContain("Nenhum agente");

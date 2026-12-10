@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { assertResponseOk, CANCELLED_EVENT, type FetchFunction, isAbortError } from "./http.ts";
+import { LOCAL_MAX_OUTPUT_TOKENS } from "./limits.ts";
 import { parseSse } from "./sse.ts";
 import type {
   ChatMessage,
@@ -7,6 +8,7 @@ import type {
   ModelProvider,
   ProviderStreamEvent,
   StopReason,
+  TokenUsage,
   ToolCall,
   ToolSpec,
 } from "./types.ts";
@@ -57,13 +59,22 @@ const ChunkSchema = z.object({
     .nullish(),
 });
 
+const EMPTY_USAGE: TokenUsage = {
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheWriteTokens: 0,
+  cacheReadTokens: 0,
+};
+
 type PartialCall = { id: string; name: string; args: string };
 
 function toOpenAIMessage(message: ChatMessage): Record<string, unknown> {
   if (message.role === "tool") {
     return { role: "tool", tool_call_id: message.toolCallId, content: message.content };
   }
-  if (message.role !== "assistant" || message.toolCalls.length === 0) return message;
+  if (message.role !== "assistant") return message;
+  // Sem `reasoning` e sem `toolCalls`: campos internos que o servidor local não conhece.
+  if (message.toolCalls.length === 0) return { role: "assistant", content: message.content };
   return {
     role: "assistant",
     content: message.content,
@@ -154,6 +165,7 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
   return {
     id: options.id,
     kind: "local",
+    maxOutputTokens: LOCAL_MAX_OUTPUT_TOKENS,
     // Abort encerra o stream com done "cancelled" (não lança), para o loop tratar como cancelamento.
     streamChat: async function* (request) {
       try {
@@ -169,7 +181,7 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
 async function* readChunks(body: ReadableStream<Uint8Array>): AsyncGenerator<ProviderStreamEvent> {
   const calls = new Map<number, PartialCall>();
   let finishReason: string | null | undefined;
-  let usage = { inputTokens: 0, outputTokens: 0 };
+  let usage: TokenUsage = { ...EMPTY_USAGE };
   for await (const message of parseSse(body)) {
     if (message.data === "[DONE]") break;
     const chunk = ChunkSchema.parse(JSON.parse(message.data));
@@ -180,6 +192,7 @@ async function* readChunks(body: ReadableStream<Uint8Array>): AsyncGenerator<Pro
     finishReason = choice?.finish_reason ?? finishReason;
     if (chunk.usage) {
       usage = {
+        ...EMPTY_USAGE,
         inputTokens: chunk.usage.prompt_tokens,
         outputTokens: chunk.usage.completion_tokens,
       };

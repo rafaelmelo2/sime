@@ -56,6 +56,18 @@ export type SimeEvent =
   | { type: "task.created"; planId: string; taskId: string; agentId: string; goal: string }
   | { type: "task.completed"; planId: string; taskId: string; attempts: number; summary: string }
   | { type: "task.failed"; planId: string; taskId: string; attempts: number; reason: string }
+  /** Um por passo do modelo, inclusive de subagentes; `costUsd` vem da tabela de preços. */
+  | {
+      type: "usage.recorded";
+      providerId: string;
+      inputTokens: number;
+      outputTokens: number;
+      cacheWriteTokens: number;
+      cacheReadTokens: number;
+      costUsd: number;
+    }
+  /** `from` e `to` são degraus da escada de modelos: local, strong ou remote. */
+  | { type: "model.escalated"; agentId: string; from: string; to: string; reason: string }
   | {
       type: "validation.completed";
       runId: string;
@@ -94,4 +106,6 @@ export const PERSISTED_EVENT_TYPES: ReadonlySet<SimeEventType> = new Set([
   "task.completed",
   "task.failed",
   "validation.completed",
+  "usage.recorded",
+  "model.escalated",
 ]);

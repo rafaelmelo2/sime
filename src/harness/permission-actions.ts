@@ -8,6 +8,13 @@ import type { PolicyStore } from "../permissions/policy-store.ts";
 import type { ToolRegistry, ToolRisk } from "../tools/types.ts";
 import type { PermissionEntry } from "./types.ts";
 
+/**
+ * Permissão sem ferramenta no registry: o envio de dados à nuvem (SPEC §14). Risco `execute`
+ * porque o padrão é perguntar.
+ */
+export const CLOUD_PERMISSION = "cloud";
+export const CLOUD_RISK: ToolRisk = "execute";
+
 export type PermissionActions = Readonly<{
   permissionFor: (tool: string, risk: ToolRisk) => PermissionDecision;
   list: () => readonly PermissionEntry[];
@@ -33,7 +40,7 @@ export function createPermissionActions(deps: Dependencies): PermissionActions {
   }
 
   function guarded(tool: string | undefined, apply: (store: PolicyStore) => void): void {
-    const known = registry.risks().map((entry) => entry.tool);
+    const known = [...registry.risks().map((entry) => entry.tool), CLOUD_PERMISSION];
     if (tool !== undefined && !known.includes(tool)) {
       warn(`Ferramenta desconhecida: "${tool}". Disponíveis: ${known.join(", ")}.`);
       return;
@@ -52,7 +59,7 @@ export function createPermissionActions(deps: Dependencies): PermissionActions {
   return {
     permissionFor: (tool, risk) => resolveDecision(rules(), tool, risk),
     list: () =>
-      registry.risks().map(({ tool, risk }) => {
+      [...registry.risks(), { tool: CLOUD_PERMISSION, risk: CLOUD_RISK }].map(({ tool, risk }) => {
         const rule = rules()[tool];
         return {
           tool,

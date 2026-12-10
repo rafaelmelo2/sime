@@ -38,7 +38,8 @@ O `sime` sobe o modelo local sozinho e abre o chat. Dentro do chat:
 | `/new` | Nova conversa |
 | `/resume` | Lista e retoma conversas deste diretório |
 | `/model local` ou `/model opus` | Troca entre o modelo local e o Claude Opus |
-| `/status` | Sessão, workspace e modelo |
+| `/status` | Sessão, workspace, modelo e custo da sessão |
+| `/cost` | Tokens por provedor (entrada, saída, cache) e custo da sessão em US$, com 4 casas |
 | `/context` | Estado do índice e trechos entregues na última mensagem; `/context reindex` reindexa |
 | `/memory` | Lista memórias; `add`, `confirm`, `edit`, `forget` |
 | `/agents` | Agentes disponíveis: modelo, validação, ferramentas e origem (embutido ou usuário), com avisos de arquivos ignorados |
@@ -53,6 +54,20 @@ Leitura de arquivos dentro do diretório atual é livre. Escrever arquivo ou rod
 Ao abrir, o sime indexa o diretório (código, Markdown e PDF) em segundo plano e mantém o índice atualizado. Cada mensagem recebe os trechos mais relevantes, com `caminho:linha`. O modelo também pode buscar por texto, símbolo e chamadas.
 
 `sime doctor` confere a instalação. `sime index [pasta]` indexa sem abrir o chat.
+
+## Custo e envio à nuvem
+
+O único modelo remoto é o Claude Opus 5.5 (`claude-opus-5-5`). Cada passo do modelo grava um evento `usage.recorded` com tokens e custo (US$ 4 por milhão de tokens de entrada, US$ 20 de saída, US$ 5 de escrita de cache e US$ 0,20 de leitura de cache; local custa zero). `/cost` soma a sessão, subagentes inclusos, e a soma é refeita ao retomar uma sessão. Se a Anthropic mudar os preços, atualize `src/providers/pricing.ts`.
+
+O sime só sobe sozinho para o Opus quando um agente com `model: auto` e `escalation: on_failure` falha na validação depois das tentativas locais. Antes de enviar a tarefa e trechos do projeto, ele pede sua aprovação, uma vez por sessão (`s` uma vez, `a` sempre neste workspace, `n` nega). O controle fica em `remote.consent` no `~/.sime/config/config.json`:
+
+| Valor | Efeito |
+|---|---|
+| `ask` (padrão) | Pergunta uma vez por sessão; "sempre" grava `allow` para a ferramenta `cloud` (`/permissions` altera) |
+| `allow` | Escala sem perguntar |
+| `deny` | Nunca escala sozinho; avisa por status |
+
+`/model opus` é decisão sua e não pergunta. O esforço de raciocínio do Opus é `remote.effort` (`low`, `medium`, `high`, `xhigh` ou `max`; padrão `high`). Configs antigas, sem esses campos, continuam válidas.
 
 ## Dados locais
 

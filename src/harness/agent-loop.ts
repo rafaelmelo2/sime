@@ -1,15 +1,17 @@
 import type { EventBus } from "../events/bus.ts";
+import { estimateCostUsd } from "../providers/pricing.ts";
 import type {
   ChatMessage,
   ModelProvider,
   ProviderStreamEvent,
+  ReasoningBlock,
   StopReason,
+  TokenUsage,
   ToolCall,
 } from "../providers/types.ts";
 import type { ToolContext, ToolOutcome, ToolRegistry } from "../tools/types.ts";
 
 export const MAX_STEPS = 25;
-export const MAX_OUTPUT_TOKENS = 4096;
 export const CANCELLED_TOOL_OUTPUT = "Cancelado pelo usuário antes de executar.";
 
 export type RunTurnOptions = Readonly<{
@@ -32,7 +34,26 @@ export class TurnFailedError extends Error {
   }
 }
 
-type StepResult = Readonly<{ text: string; calls: readonly ToolCall[]; stopReason: StopReason }>;
+type StepResult = Readonly<{
+  text: string;
+  calls: readonly ToolCall[];
+  reasoning: readonly ReasoningBlock[];
+  stopReason: StopReason;
+}>;
+
+/** Passo cancelado chega com uso zerado: não vira evento. */
+function recordUsage(options: RunTurnOptions, usage: TokenUsage): void {
+  const { provider, bus } = options;
+  const total =
+    usage.inputTokens + usage.outputTokens + usage.cacheWriteTokens + usage.cacheReadTokens;
+  if (total === 0) return;
+  bus.emit({
+    type: "usage.recorded",
+    providerId: provider.id,
+    ...usage,
+    costUsd: estimateCostUsd(provider.kind, usage),
+  });
+}
 
 async function streamStep(
   options: RunTurnOptions,
@@ -41,20 +62,26 @@ async function streamStep(
   const stream = options.provider.streamChat({
     messages: history,
     tools: options.registry.specs(),
-    maxOutputTokens: MAX_OUTPUT_TOKENS,
+    maxOutputTokens: options.provider.maxOutputTokens,
     signal: options.toolContext.signal,
   });
   let text = "";
   const calls: ToolCall[] = [];
+  // Raciocínio é opaco e grande: vai só para a mensagem do histórico, nunca para evento ou log.
+  const reasoning: ReasoningBlock[] = [];
   let stopReason: StopReason = "end_turn";
   for await (const event of stream as AsyncIterable<ProviderStreamEvent>) {
     if (event.kind === "text") {
       text += event.text;
       options.bus.emit({ type: "assistant.delta", text: event.text });
     } else if (event.kind === "tool_call") calls.push(event.call);
-    else stopReason = event.stopReason;
+    else if (event.kind === "reasoning") reasoning.push(event.block);
+    else {
+      stopReason = event.stopReason;
+      recordUsage(options, event.usage);
+    }
   }
-  return { text, calls, stopReason };
+  return { text, calls, reasoning, stopReason };
 }
 
 async function executeCall(options: RunTurnOptions, call: ToolCall): Promise<ToolMessage> {
@@ -96,7 +123,12 @@ async function runStep(options: RunTurnOptions, produced: ChatMessage[]): Promis
     return { ...step, stopReason: "cancelled" };
   // Sempre emitido (mesmo vazio) para marcar o início do passo no log e no replay.
   options.bus.emit({ type: "assistant.message", text: step.text, providerId: options.provider.id });
-  produced.push({ role: "assistant", content: step.text, toolCalls: step.calls });
+  produced.push({
+    role: "assistant",
+    content: step.text,
+    toolCalls: step.calls,
+    ...(step.reasoning.length > 0 ? { reasoning: step.reasoning } : {}),
+  });
   produced.push(...(await executeCalls(options, step.calls)));
   return step;
 }

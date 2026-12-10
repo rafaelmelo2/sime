@@ -3,6 +3,7 @@ import {
   selectEmbeddingDevice,
   selectLocalModel,
   selectRuntimeVariant,
+  selectStrongModel,
 } from "../../src/setup/catalog.ts";
 import type { HardwareInfo } from "../../src/setup/hardware.ts";
 
@@ -58,4 +59,24 @@ test("embedding esconde a GPU abaixo de 6 GB de VRAM para não apertar o modelo 
   expect(selectEmbeddingDevice(hardwareWith([gpu(4096)]))).toBe("cpu");
   expect(selectEmbeddingDevice(hardwareWith([]))).toBe("cpu");
   expect(selectEmbeddingDevice(hardwareWith([gpu(12288)]))).toBe("gpu-assist");
+});
+
+const primary4b = { id: "qwen3.5-4b", file: "f", contextTokens: 16384, gpuLayers: -1 };
+
+test("modelo forte: 9B só com 8000 MiB ou mais e principal 4B", () => {
+  expect(selectStrongModel(hardwareWith([gpu(12288)]), primary4b)).toMatchObject({
+    id: "qwen3.5-9b",
+    gpuLayers: -1,
+  });
+  expect(selectStrongModel(hardwareWith([gpu(4096)]), primary4b)).toBeUndefined();
+  expect(
+    selectStrongModel(hardwareWith([gpu(12288)]), { ...primary4b, id: "qwen3.5-9b" }),
+  ).toBeUndefined();
+});
+
+test("--strong-model força mesmo sem VRAM e rejeita id desconhecido", () => {
+  expect(selectStrongModel(hardwareWith([gpu(4096)]), primary4b, "qwen3.5-9b")?.id).toBe(
+    "qwen3.5-9b",
+  );
+  expect(() => selectStrongModel(hardwareWith([]), primary4b, "nao-existe")).toThrow("nao-existe");
 });

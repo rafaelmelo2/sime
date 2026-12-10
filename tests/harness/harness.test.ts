@@ -23,12 +23,13 @@ function memoryStore(): SessionStore & { logs: Map<string, StoredEvent[]> } {
   };
 }
 
-const usage = { inputTokens: 1, outputTokens: 1 };
+const usage = { inputTokens: 1, outputTokens: 1, cacheWriteTokens: 0, cacheReadTokens: 0 };
 function scripted(steps: ProviderStreamEvent[][], seen: unknown[] = []): ModelProvider {
   let call = 0;
   return {
     id: "fake",
     kind: "local",
+    maxOutputTokens: 4096,
     streamChat: async function* (request) {
       seen.push(request.messages.length);
       for (const event of steps[call++] ?? []) yield event;
@@ -67,13 +68,15 @@ test("loop: assistant.message vem antes de tool.called, termina em end_turn e pe
   );
   await harness.sendUserMessage("oi");
   const types = events.map((e) => e.type);
-  expect(types.slice(0, 7)).toEqual([
+  expect(types.slice(0, 9)).toEqual([
     "user.message",
     "assistant.delta",
+    "usage.recorded",
     "assistant.message",
     "tool.called",
     "tool.completed",
     "assistant.delta",
+    "usage.recorded",
     "assistant.message",
   ]);
   const persisted = store.logs.get("s1")?.map((s) => s.event.type) ?? [];
@@ -116,6 +119,7 @@ test("falha do provedor emite turn.failed e remoto ausente emite status", async 
   const failing: ModelProvider = {
     id: "f",
     kind: "local",
+    maxOutputTokens: 4096,
     streamChat: () => ({
       [Symbol.asyncIterator]: () => ({
         next: async () => {

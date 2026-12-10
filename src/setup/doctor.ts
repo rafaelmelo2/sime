@@ -4,6 +4,7 @@ import type { SimePaths } from "../config/paths.ts";
 import type { SimeConfig } from "../config/schema.ts";
 import { loadConfig, loadCredentials } from "../config/store.ts";
 import { ensureVectorExtension } from "../context/vector-extension.ts";
+import { readFreeVramMiB } from "../models/vram-probe.ts";
 import { queryGpus } from "./hardware.ts";
 
 export type DoctorCheck = Readonly<{ name: string; ok: boolean; detail: string }>;
@@ -53,6 +54,29 @@ async function checkModel(paths: SimePaths, config: SimeConfig | undefined): Pro
   const file = join(paths.models, config.localModel.file);
   const ok = await isFile(file);
   return { name, ok, detail: ok ? file : `arquivo ausente: ${file}` };
+}
+
+async function checkStrongModel(
+  paths: SimePaths,
+  config: SimeConfig | undefined,
+): Promise<DoctorCheck> {
+  const name = "Modelo forte local";
+  if (!config) return { name, ok: false, detail: NEEDS_CONFIG };
+  if (!config.strongLocalModel) return { name, ok: true, detail: "não configurado (opcional)" };
+  const file = join(paths.models, config.strongLocalModel.file);
+  const ok = await isFile(file);
+  return {
+    name,
+    ok,
+    detail: ok ? `${config.strongLocalModel.id}: ${file}` : `arquivo ausente: ${file}`,
+  };
+}
+
+async function checkFreeVram(): Promise<DoctorCheck> {
+  const name = "VRAM livre";
+  const freeMiB = await readFreeVramMiB();
+  if (freeMiB === null) return { name, ok: false, detail: "não medida (sem GPU NVIDIA)" };
+  return { name, ok: true, detail: `${freeMiB} MiB` };
 }
 
 async function checkEmbedding(
@@ -106,9 +130,11 @@ export async function runDoctor(
     check,
     await checkBinary(config),
     await checkModel(paths, config),
+    await checkStrongModel(paths, config),
     await checkEmbedding(paths, config),
     await checkVectorExtension(paths),
     await checkCredentials(paths, env),
     await checkNvidiaSmi(),
+    await checkFreeVram(),
   ];
 }

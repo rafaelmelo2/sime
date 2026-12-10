@@ -79,7 +79,11 @@ test("acumula tool_calls, ignora reasoning e mapeia mensagens", async () => {
     { kind: "text", text: "Olá" },
     { kind: "tool_call", call: { id: "c1", name: "read_file", input: { path: "a" } } },
     { kind: "tool_call", call: { id: "c2", name: "list_dir", input: "{oops" } },
-    { kind: "done", stopReason: "tool_use", usage: { inputTokens: 10, outputTokens: 4 } },
+    {
+      kind: "done",
+      stopReason: "tool_use",
+      usage: { inputTokens: 10, outputTokens: 4, cacheWriteTokens: 0, cacheReadTokens: 0 },
+    },
   ]);
   expect(received.stream).toBe(true);
   expect(received.chat_template_kwargs).toEqual({ enable_thinking: false });

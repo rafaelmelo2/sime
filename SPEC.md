@@ -425,6 +425,8 @@ O sime deverá operar em diferentes níveis de inteligência.
 - Nível 3: modelos remotos econômicos (fora do escopo por ora).
 - Nível 4: modelos de alta capacidade, como Claude Opus.
 
+Escada implementada (Fase 4): o agente tenta no modelo local principal; se a validação reprovar, tenta de novo com o motivo; depois sobe para o modelo local forte (quando configurado) e, por fim, para o Opus, que exige consentimento de envio à nuvem uma vez por sessão (ou permissão "sempre" no workspace).
+
 Por decisão do dono, o único modelo remoto disponível é o Claude Opus, usado para programação. A chave de API da Anthropic é pedida na primeira inicialização. O Provider Engine continua plugável (§12), mas nenhum outro provedor remoto entra sem decisão nova.
 
 O Opus deverá atuar principalmente como estrategista, arquiteto ou resolvedor de problemas complexos.
@@ -714,6 +716,8 @@ Concluída em 10/12/2026 (ver `docs/decisions/0004-multiagente-fase-3.md`).
 - Task Engine.
 
 ### Fase 4 — Hybrid Intelligence
+
+Concluída em 10/12/2026 (ver `docs/decisions/0005-inteligencia-hibrida-fase-4.md`). "Outros provedores" ficou só como porta plugável: por decisão do dono, nenhum remoto além do Opus.
 
 - Integração com Opus.
 - Outros provedores.

@@ -13,6 +13,7 @@ export const SETUP_STEPS = [
   "model",
   "download",
   "embedding",
+  "strong",
   "credentials",
   "directories",
   "knowledge",
@@ -29,6 +30,7 @@ export const SetupStateSchema = z.object({
   serverBinary: z.string().optional(),
   localModel: LocalModelConfigSchema.optional(),
   embedding: EmbeddingConfigSchema.optional(),
+  strongLocalModel: LocalModelConfigSchema.optional(),
 });
 export type SetupState = z.infer<typeof SetupStateSchema>;
 

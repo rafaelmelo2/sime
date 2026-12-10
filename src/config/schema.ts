@@ -29,6 +29,14 @@ export const EmbeddingConfigSchema = z.object({
 });
 export type EmbeddingConfig = z.infer<typeof EmbeddingConfigSchema>;
 
+/** Esforço de raciocínio do Opus 5.5 (`output_config.effort`). */
+export const RemoteEffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
+export type RemoteEffort = z.infer<typeof RemoteEffortSchema>;
+
+/** Envio de dados à nuvem (SPEC §14): `ask` pede uma vez por sessão; `deny` bloqueia a escalada. */
+export const CloudConsentSchema = z.enum(["ask", "allow", "deny"]);
+export type CloudConsent = z.infer<typeof CloudConsentSchema>;
+
 export const SimeConfigSchema = z.object({
   version: z.literal(1),
   runtime: z.object({
@@ -37,10 +45,15 @@ export const SimeConfigSchema = z.object({
     serverBinary: z.string().min(1),
   }),
   localModel: LocalModelConfigSchema,
+  /** Modelo local maior, carregado sob demanda pelo Model Manager (SPEC §6.2); ausente = só o principal. */
+  strongLocalModel: LocalModelConfigSchema.optional(),
   embedding: EmbeddingConfigSchema.optional(),
   remote: z.object({
     provider: z.literal("anthropic"),
     model: z.string().min(1),
+    /** Padrão nos dois campos mantém válidas as configs anteriores à Fase 4. */
+    effort: RemoteEffortSchema.default("high"),
+    consent: CloudConsentSchema.default("ask"),
   }),
   permissions: z.object({
     /** Pastas que o sime pode ler além do workspace atual. */

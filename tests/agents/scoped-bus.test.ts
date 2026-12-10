@@ -16,11 +16,21 @@ test("marca ferramentas com agentRunId, descarta conversa e repassa o resto", ()
   scoped.emit({ type: "tool.completed", callId: "c", tool: "read_file", ok: true, output: "" });
   scoped.emit({ type: "approval.requested", approvalId: "a", tool: "t", summary: "s" });
   scoped.emit({ type: "status", message: "oi" });
+  scoped.emit({
+    type: "usage.recorded",
+    providerId: "p",
+    inputTokens: 1,
+    outputTokens: 1,
+    cacheWriteTokens: 0,
+    cacheReadTokens: 0,
+    costUsd: 0,
+  });
   expect(seen.map((e) => e.type)).toEqual([
     "tool.called",
     "tool.completed",
     "approval.requested",
     "status",
+    "usage.recorded",
   ]);
   expect(seen.slice(0, 2).every((e) => "agentRunId" in e && e.agentRunId === "run-1")).toBe(true);
 });

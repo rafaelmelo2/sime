@@ -11,6 +11,7 @@ import type {
   AgentRunner,
   AgentRunRequest,
   AgentRunResult,
+  ProviderTier,
 } from "./types.ts";
 
 export const MAX_DELEGATION_DEPTH = 2;
@@ -21,7 +22,7 @@ export type AgentRunnerDeps = Readonly<{
   catalog: AgentCatalog;
   /** Todas as ferramentas da sessão; cada agente enxerga só as do seu allowlist. */
   tools: readonly RegisteredTool[];
-  providers: Readonly<{ local: ModelProvider; remote?: ModelProvider }>;
+  providers: Readonly<{ local: ModelProvider; strong?: ModelProvider; remote?: ModelProvider }>;
   bus: EventBus;
   /** Contexto base das ferramentas; o signal vem de cada execução. */
   toolContext: Omit<ToolContext, "signal">;
@@ -37,7 +38,20 @@ export type AgentRunnerDeps = Readonly<{
 
 type ProviderChoice = Readonly<{ provider: ModelProvider; warning?: string }>;
 
-function chooseProvider(agent: AgentDefinition, deps: AgentRunnerDeps): ProviderChoice {
+function chooseByTier(tier: ProviderTier, deps: AgentRunnerDeps): ProviderChoice {
+  const { local, strong, remote } = deps.providers;
+  if (tier === "strong") return { provider: strong ?? local };
+  if (tier === "remote" && !remote)
+    return { provider: local, warning: "Sem provedor remoto para escalar; usando o local." };
+  return { provider: tier === "remote" && remote ? remote : local };
+}
+
+function chooseProvider(
+  agent: AgentDefinition,
+  request: AgentRunRequest,
+  deps: AgentRunnerDeps,
+): ProviderChoice {
+  if (request.providerTier) return chooseByTier(request.providerTier, deps);
   const { local, remote } = deps.providers;
   if (agent.model === "remote") {
     if (remote) return { provider: remote };
@@ -46,8 +60,7 @@ function chooseProvider(agent: AgentDefinition, deps: AgentRunnerDeps): Provider
       warning: `Agente ${agent.id} pede modelo remoto, mas não há provedor remoto; usando o local.`,
     };
   }
-  // Fase 4: com model "auto" e escalation "on_failure", escalar para `remote` quando a
-  // validação falhar. Por enquanto "auto" roda só no local.
+  // `auto` começa local; a escalada por falha é feita pelo `runSupervised`, que escolhe o degrau.
   return { provider: local };
 }
 
@@ -163,7 +176,7 @@ export function createAgentRunner(deps: AgentRunnerDeps): AgentRunner {
         request,
         `Limite de delegação atingido (profundidade ${request.depth} de no máximo ${deps.maxDepth - 1}).`,
       );
-    const { provider, warning } = chooseProvider(agent, deps);
+    const { provider, warning } = chooseProvider(agent, request, deps);
     if (warning) deps.bus.emit({ type: "status", message: warning });
     const runId = crypto.randomUUID();
     deps.bus.emit({

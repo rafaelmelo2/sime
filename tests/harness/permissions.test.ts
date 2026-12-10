@@ -2,13 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createCloudGate } from "../../src/harness/cloud-gate.ts";
 import { createHarness } from "../../src/harness/create-harness.ts";
 import { openPolicyStore } from "../../src/permissions/policy-store.ts";
 import type { ModelProvider } from "../../src/providers/types.ts";
 import { createDefaultToolRegistry } from "../../src/tools/index.ts";
 import { makeWorkspace } from "../helpers.ts";
 
-const usage = { inputTokens: 1, outputTokens: 1 };
+const usage = { inputTokens: 1, outputTokens: 1, cacheWriteTokens: 0, cacheReadTokens: 0 };
 
 /** A cada turno pede um write_file e, no passo seguinte, encerra. */
 function writeProvider(): ModelProvider {
@@ -16,6 +17,7 @@ function writeProvider(): ModelProvider {
   return {
     id: "fake",
     kind: "local",
+    maxOutputTokens: 4096,
     streamChat: async function* () {
       const isWriteStep = call++ % 2 === 0;
       if (isWriteStep) {
@@ -86,5 +88,30 @@ describe("permissões do harness", () => {
     harness.bus.on("tool.completed", (event) => outputs.push(event.output));
     await harness.sendUserMessage("mais uma");
     expect(outputs[0]).toContain("bloqueada pela política");
+  });
+
+  test("nuvem: aprovar com always grava allow para a ferramenta cloud e o gate deixa de perguntar", async () => {
+    const { harness, policy, workspace } = setup();
+    expect(harness.getPermissions().find((item) => item.tool === "cloud")).toMatchObject({
+      decision: "ask",
+      isDefault: true,
+    });
+    const asked: string[] = [];
+    harness.bus.on("approval.requested", (event) => {
+      asked.push(event.tool);
+      harness.resolveApproval(event.approvalId, "always");
+    });
+    const base = harness.toolContextBase();
+    const gate = createCloudGate({
+      consent: "ask",
+      requestApproval: base.requestApproval,
+      permissionFor: (tool, risk) => base.permissionFor?.(tool, risk) ?? "ask",
+      bus: harness.bus,
+    });
+    expect(await gate.authorize("tarefa")).toBe(true);
+    expect(policy.forWorkspace(workspace)).toEqual({ cloud: "allow" });
+    harness.newSession();
+    expect(await gate.authorize("tarefa")).toBe(true);
+    expect(asked).toEqual(["cloud"]);
   });
 });

@@ -44,11 +44,16 @@ export type AgentCatalog = Readonly<{
   warnings: readonly string[];
 }>;
 
+/** Degrau da escada de modelos (SPEC §10): local, local mais forte (nível 2) ou Opus. */
+export type ProviderTier = "local" | "strong" | "remote";
+
 export type AgentRunRequest = Readonly<{
   agentId: string;
   task: string;
   /** Material extra do chamador (resultados de tarefas anteriores, por exemplo). */
   extraContext?: string;
+  /** Força o degrau; sem ele vale o `model` do agente. `strong` sem modelo forte usa o local. */
+  providerTier?: ProviderTier;
   /** 0 = conversa principal; o limite de recursão vale a partir daqui (SPEC §9). */
   depth: number;
   signal: AbortSignal;

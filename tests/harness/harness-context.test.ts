@@ -30,11 +30,12 @@ function sessionStore(): SessionStore & { logs: Map<string, StoredEvent[]> } {
   };
 }
 
-const usage = { inputTokens: 1, outputTokens: 1 };
+const usage = { inputTokens: 1, outputTokens: 1, cacheWriteTokens: 0, cacheReadTokens: 0 };
 function recordingProvider(requests: ChatMessage[][]): ModelProvider {
   return {
     id: "fake",
     kind: "local",
+    maxOutputTokens: 4096,
     streamChat: async function* (request) {
       requests.push([...request.messages]);
       yield { kind: "text", text: "ok" };

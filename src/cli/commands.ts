@@ -1,7 +1,7 @@
 import type { Harness, ProviderChoice } from "../harness/types.ts";
-
 import { runAgents, runPermissions } from "./agent-commands.ts";
 import { runCompact, runContext, runMemory } from "./context-commands.ts";
+import { formatCost, formatUsd, totalCostUsd } from "./cost-format.ts";
 
 /** `silent`: o comando já avisou por evento e não há resposta a mostrar. */
 export type CommandResult =
@@ -20,7 +20,8 @@ const HELP_TEXT = [
   "  /help      esta lista",
   "  /new       nova conversa",
   "  /resume    lista as sessões; /resume 2 retoma a 2ª",
-  "  /status    sessão, workspace, provedor e modelo",
+  "  /status    sessão, workspace, provedor, modelo e custo",
+  "  /cost      tokens por provedor e custo da sessão em US$",
   "  /model     /model local ou /model opus",
   "  /context   índice do projeto e trechos da última mensagem; /context reindex",
   "  /memory    lista; add <texto>, confirm <id>, edit <id> <texto>, forget <id>",
@@ -56,6 +57,8 @@ export function executeCommand(line: string, harness: Harness): CommandResult {
       return runResume(harness, args[0]);
     case "/status":
       return reply(formatStatus(harness));
+    case "/cost":
+      return reply(formatCost(harness));
     case "/model":
       return runModel(harness, args[0]);
     case "/context":
@@ -86,6 +89,7 @@ function formatStatus(harness: Harness): string {
     `Workspace: ${status.workspace}`,
     `Provedor: ${status.provider}`,
     `Modelo: ${status.modelId}`,
+    `Custo da sessão: ${formatUsd(totalCostUsd(harness.getUsageTotals()))}`,
   ].join("\n");
 }
 

@@ -7,9 +7,11 @@ import type {
   ValidationVerdict,
 } from "../agents/types.ts";
 import type { EventBus } from "../events/bus.ts";
+import { createNoEscalation, type Escalation } from "../orchestrator/escalation.ts";
+import { runSupervised } from "../orchestrator/supervised-run.ts";
 import { topologicalOrder } from "./task-graph.ts";
 
-const DEFAULT_MAX_ATTEMPTS = 2;
+export const DEFAULT_MAX_ATTEMPTS = 2;
 const MAX_DEPENDENCY_CHARS = 2000;
 const MAX_SUMMARY_CHARS = 300;
 
@@ -27,6 +29,8 @@ export type ExecutePlanRequest = Readonly<{
   signal: AbortSignal;
   depth: number;
   maxAttempts?: number;
+  /** Escada de escalada por agente (SPEC §10); sem ela, só há tentativas locais. */
+  escalationFor?: (agentId: string) => Escalation;
   // Fase 6 (execução paralela): um limite de concorrência entra aqui; hoje a execução é sequencial.
 }>;
 
@@ -39,35 +43,12 @@ export function clipText(text: string, limit: number): string {
 function buildExtraContext(
   task: PlannedTask,
   outcomes: ReadonlyMap<string, TaskOutcome>,
-  retryReason: string | undefined,
 ): string | undefined {
   const parts = task.dependsOn.map((id) => {
     const output = clipText(outcomes.get(id)?.output ?? "", MAX_DEPENDENCY_CHARS);
     return `Resultado da tarefa ${id}:\n${output}`;
   });
-  if (retryReason) parts.push(`A tentativa anterior foi reprovada: ${retryReason}\nCorrija.`);
   return parts.length > 0 ? parts.join("\n\n") : undefined;
-}
-
-type AttemptResult = { passed: true; output: string } | { passed: false; reason: string };
-
-async function attemptTask(
-  context: Context,
-  task: PlannedTask,
-  extraContext: string | undefined,
-): Promise<AttemptResult> {
-  const result = await context.runAgent({
-    agentId: task.agent,
-    task: task.goal,
-    extraContext,
-    depth: context.depth,
-    signal: context.signal,
-  });
-  if (!result.ok) return { passed: false, reason: `o agente falhou: ${result.output}` };
-  const verdict = await context.validate?.(task, result);
-  if (verdict && !verdict.passed)
-    return { passed: false, reason: `validação (${verdict.kind}) reprovou: ${verdict.details}` };
-  return { passed: true, output: result.output };
 }
 
 async function runTask(
@@ -75,19 +56,23 @@ async function runTask(
   task: PlannedTask,
   outcomes: ReadonlyMap<string, TaskOutcome>,
 ): Promise<TaskOutcome> {
-  let reason: string | undefined;
-  for (let attempt = 1; attempt <= context.maxAttempts; attempt++) {
-    if (context.signal.aborted) return skip(context, task, "cancelado", attempt - 1);
-    try {
-      const result = await attemptTask(context, task, buildExtraContext(task, outcomes, reason));
-      if (result.passed) return complete(context, task, result.output, attempt);
-      reason = result.reason;
-    } catch (error) {
-      if (context.signal.aborted) return skip(context, task, "cancelado", attempt);
-      reason = (error as Error).message;
-    }
-  }
-  return fail(context, task, reason ?? "falha desconhecida", context.maxAttempts);
+  const { validate } = context;
+  const outcome = await runSupervised({
+    runAgent: context.runAgent,
+    validate: validate && ((result) => validate(task, result)),
+    request: {
+      agentId: task.agent,
+      task: task.goal,
+      extraContext: buildExtraContext(task, outcomes),
+      depth: context.depth,
+      signal: context.signal,
+    },
+    maxAttempts: context.maxAttempts,
+    escalation: context.escalationFor?.(task.agent) ?? createNoEscalation(context.bus),
+  });
+  if (outcome.kind === "passed") return complete(context, task, outcome.output, outcome.attempts);
+  if (outcome.kind === "cancelled") return skip(context, task, "cancelado", outcome.attempts);
+  return fail(context, task, outcome.reason, outcome.attempts);
 }
 
 function complete(context: Context, task: PlannedTask, output: string, attempts: number) {

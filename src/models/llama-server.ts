@@ -128,6 +128,11 @@ async function stopProcess(subprocess: Bun.Subprocess): Promise<void> {
   clearTimeout(timer);
 }
 
+/** Id exibido do modelo: nome do arquivo sem a extensão. */
+export function modelIdFromPath(modelPath: string): string {
+  return basename(modelPath).replace(/\.gguf$/i, "");
+}
+
 export async function startLlamaServer(options: LlamaServerOptions): Promise<LlamaServer> {
   const port = await findFreePort();
   const baseUrl = `http://${LOOPBACK}:${port}`;
@@ -138,6 +143,6 @@ export async function startLlamaServer(options: LlamaServerOptions): Promise<Lla
     await stopProcess(subprocess);
     throw error;
   }
-  const modelId = basename(options.modelPath).replace(/\.gguf$/i, "");
+  const modelId = modelIdFromPath(options.modelPath);
   return { baseUrl, modelId, stop: () => stopProcess(subprocess) };
 }

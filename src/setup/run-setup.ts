@@ -20,6 +20,7 @@ import { downloadEmbeddingModel, prepareKnowledgeBase } from "./knowledge-steps.
 import { createProgressReporter } from "./progress-reporter.ts";
 import { ensureRuntime } from "./runtime-install.ts";
 import { loadSetupState, type SetupState, type SetupStep, saveSetupState } from "./setup-state.ts";
+import { prepareStrongModel } from "./strong-model-step.ts";
 
 export type SetupReporter = (line: string) => void;
 export type SmokeTest = (config: SimeConfig) => Promise<void>;
@@ -36,7 +37,7 @@ export type SetupDeps = Readonly<{
 export type SetupRequest = Readonly<{
   paths: SimePaths;
   env: Record<string, string | undefined>;
-  options: Readonly<{ model?: string }>;
+  options: Readonly<{ model?: string; strongModel?: string }>;
   report: SetupReporter;
   smokeTest: SmokeTest;
   deps?: Partial<SetupDeps>;
@@ -140,6 +141,19 @@ async function downloadEmbedding(context: SetupContext): Promise<void> {
   await persist(context, { embedding });
 }
 
+async function downloadStrong(context: SetupContext): Promise<void> {
+  const { paths, report, options } = context.request;
+  const strongLocalModel = await prepareStrongModel({
+    paths,
+    report,
+    hardware: context.hardware,
+    primary: requireModel(context.state),
+    downloadVerified: context.deps.downloadVerified,
+    ...(options.strongModel ? { forcedId: options.strongModel } : {}),
+  });
+  await persist(context, { strongLocalModel });
+}
+
 async function createKnowledgeBase(context: SetupContext): Promise<void> {
   const { paths, report } = context.request;
   await prepareKnowledgeBase({
@@ -199,8 +213,9 @@ function buildConfig(state: SetupState): SimeConfig {
     version: 1,
     runtime: { build: RUNTIME_BUILD, variant: state.variant, serverBinary: state.serverBinary },
     localModel: requireModel(state),
+    ...(state.strongLocalModel ? { strongLocalModel: state.strongLocalModel } : {}),
     ...(state.embedding ? { embedding: state.embedding } : {}),
-    remote: { provider: "anthropic", model: REMOTE_MODEL_ID },
+    remote: { provider: "anthropic", model: REMOTE_MODEL_ID, effort: "high", consent: "ask" },
     permissions: { extraReadRoots: [] },
   };
 }
@@ -223,9 +238,16 @@ function dropStaleModelSteps(state: SetupState, requestedModel?: string): SetupS
   return { ...state, completed, localModel: undefined };
 }
 
-/** Setup feito antes da Fase 2 não gravou o embedding na config: refaz a etapa "config". */
+/** `--strong-model` diferente do já registrado refaz a etapa "strong" e a config. */
+function dropStaleStrongStep(state: SetupState, requestedStrong?: string): SetupState {
+  if (!requestedStrong || state.strongLocalModel?.id === requestedStrong) return state;
+  const completed = state.completed.filter((step) => step !== "strong");
+  return { ...state, completed, strongLocalModel: undefined };
+}
+
+/** Setup anterior à Fase 2 (embedding) ou à Fase 4 (modelo forte) não gravou isso na config: refaz "config". */
 function dropStaleConfigStep(state: SetupState): SetupState {
-  if (state.completed.includes("embedding")) return state;
+  if (state.completed.includes("embedding") && state.completed.includes("strong")) return state;
   return { ...state, completed: state.completed.filter((step) => step !== "config") };
 }
 
@@ -233,7 +255,12 @@ async function createContext(request: SetupRequest): Promise<SetupContext> {
   const deps = { ...DEFAULT_DEPS, ...request.deps };
   const hardware = await deps.detectHardware(request.paths);
   const saved = await loadSetupState(request.paths);
-  const state = dropStaleConfigStep(dropStaleModelSteps(saved, request.options.model));
+  const state = dropStaleConfigStep(
+    dropStaleStrongStep(
+      dropStaleModelSteps(saved, request.options.model),
+      request.options.strongModel,
+    ),
+  );
   return { request, deps, hardware, state };
 }
 
@@ -245,6 +272,7 @@ export async function runSetup(request: SetupRequest): Promise<SimeConfig> {
   await runStep(context, "model", () => chooseModel(context));
   await runStep(context, "download", () => downloadModel(context));
   await runStep(context, "embedding", () => downloadEmbedding(context));
+  await runStep(context, "strong", () => downloadStrong(context));
   await runStep(context, "credentials", () => ensureCredentials(context));
   await runStep(context, "directories", () => createDataDirectories(context));
   await runStep(context, "knowledge", () => createKnowledgeBase(context));

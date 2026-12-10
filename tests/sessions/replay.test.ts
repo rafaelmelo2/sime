@@ -80,3 +80,26 @@ test("chamadas de subagente (agentRunId) ficam fora da conversa do orquestrador"
     { role: "tool", toolCallId: "d1", toolName: "delegate", content: "ok", isError: false },
   ]);
 });
+
+test("usage.recorded e model.escalated não viram mensagens", () => {
+  const messages = rebuildMessages(
+    stored([
+      { type: "user.message", text: "oi" },
+      {
+        type: "usage.recorded",
+        providerId: "anthropic:claude-opus-5-5",
+        inputTokens: 1,
+        outputTokens: 1,
+        cacheWriteTokens: 0,
+        cacheReadTokens: 0,
+        costUsd: 0.1,
+      },
+      { type: "model.escalated", agentId: "developer", from: "local", to: "remote", reason: "r" },
+      { type: "assistant.message", text: "ok", providerId: "p" },
+    ]),
+  );
+  expect(messages).toEqual([
+    { role: "user", content: "oi" },
+    { role: "assistant", content: "ok", toolCalls: [] },
+  ]);
+});

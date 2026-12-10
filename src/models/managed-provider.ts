@@ -1,0 +1,48 @@
+import { CANCELLED_EVENT } from "../providers/http.ts";
+import { LOCAL_MAX_OUTPUT_TOKENS } from "../providers/limits.ts";
+import { createOpenAICompatibleProvider } from "../providers/openai-compatible.ts";
+import type { ChatRequest, ModelProvider, ProviderStreamEvent } from "../providers/types.ts";
+import type { ModelManager, ModelSlot } from "./model-manager.ts";
+import { QWEN_NON_THINKING_SAMPLING } from "./qwen-sampling.ts";
+
+export type ManagedProviderOptions = Readonly<{
+  manager: ModelManager;
+  slot: ModelSlot;
+  sampling?: typeof QWEN_NON_THINKING_SAMPLING;
+}>;
+
+/**
+ * Provedor local cujo servidor é do Model Manager: cada chamada garante o slot carregado
+ * e delega ao provedor openai-compatível do endereço atual (recriado quando o servidor muda).
+ */
+export function createManagedProvider(options: ManagedProviderOptions): ModelProvider {
+  const { manager, slot } = options;
+  const sampling = options.sampling ?? QWEN_NON_THINKING_SAMPLING;
+  const modelId = manager.modelIdOf(slot);
+  const id = `${slot === "primary" ? "local" : "strong"}:${modelId}`;
+  let current: { baseUrl: string; provider: ModelProvider } | undefined;
+
+  function delegateFor(baseUrl: string): ModelProvider {
+    if (current?.baseUrl === baseUrl) return current.provider;
+    const provider = createOpenAICompatibleProvider({
+      id,
+      baseUrl,
+      model: modelId,
+      thinking: "off",
+      sampling,
+    });
+    current = { baseUrl, provider };
+    return provider;
+  }
+
+  async function* streamChat(request: ChatRequest): AsyncGenerator<ProviderStreamEvent> {
+    const { baseUrl } = await manager.acquire(slot);
+    if (request.signal.aborted) return yield CANCELLED_EVENT;
+    for await (const event of delegateFor(baseUrl).streamChat(request)) {
+      manager.markUsed();
+      yield event;
+    }
+  }
+
+  return { id, kind: "local", maxOutputTokens: LOCAL_MAX_OUTPUT_TOKENS, streamChat };
+}

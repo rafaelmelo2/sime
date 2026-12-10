@@ -70,6 +70,7 @@ test("erro do provedor vira ok:false com a mensagem", async () => {
   const provider = {
     id: "ruim",
     kind: "local" as const,
+    maxOutputTokens: 4096,
     // biome-ignore lint/correctness/useYield: simula falha antes do primeiro evento
     streamChat: async function* () {
       throw new Error("servidor caiu");
@@ -111,7 +112,7 @@ test("remote sem provedor remoto cai no local com aviso; com remoto usa o remoto
   expect((await withRemote.runner(request("remoto"))).providerId).toBe("remote-p");
 });
 
-test("model auto roda no local (escalada é da Fase 4)", async () => {
+test("model auto roda no local (a escalada é do runSupervised)", async () => {
   const remote = scripted([textStep("r")], [], "remote-p");
   const { runner } = await makeRunner({
     provider: scripted([textStep("l")], [], "local-p"),
@@ -141,4 +142,32 @@ test("delegate_task só chega ao agente se depth + 1 < maxDepth, na profundidade
   const deep = await makeRunner({ provider: scripted([textStep("a")], seen), ...options });
   await deep.runner(request("orquestra", 1));
   expect(seen[1]?.tools).toEqual([]);
+});
+
+test("providerTier força o degrau; strong sem modelo forte cai no local", async () => {
+  const local = scripted([textStep("l"), textStep("l")], [], "local-p");
+  const strong = scripted([textStep("s")], [], "strong-p");
+  const remote = scripted([textStep("r")], [], "remote-p");
+  const all = await makeRunner({ provider: local, strong, remote });
+  const tier = (providerTier: "local" | "strong" | "remote") => ({
+    ...request("developer"),
+    providerTier,
+  });
+  expect((await all.runner(tier("strong"))).providerId).toBe("strong-p");
+  expect((await all.runner(tier("remote"))).providerId).toBe("remote-p");
+  expect((await all.runner(tier("local"))).providerId).toBe("local-p");
+  const bare = await makeRunner({ provider: scripted([textStep("l")], [], "local-p") });
+  expect((await bare.runner(tier("strong"))).providerId).toBe("local-p");
+});
+
+test("passo do subagente emite usage.recorded com custo no bus pai", async () => {
+  const remote = scripted([textStep("r")], [], "anthropic:claude-opus-5-5");
+  const { runner, events } = await makeRunner({
+    provider: scripted([]),
+    remote,
+    keepUsageEvents: true,
+  });
+  await runner({ ...request("developer"), providerTier: "remote" });
+  const usage = events.find((e) => e.type === "usage.recorded");
+  expect(usage).toMatchObject({ providerId: "anthropic:claude-opus-5-5", inputTokens: 1 });
 });

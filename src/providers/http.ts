@@ -23,5 +23,5 @@ export async function assertResponseOk(
 export const CANCELLED_EVENT: ProviderStreamEvent = {
   kind: "done",
   stopReason: "cancelled",
-  usage: { inputTokens: 0, outputTokens: 0 },
+  usage: { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0 },
 };

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { SimePaths } from "../config/paths.ts";
 import type { SimeConfig } from "../config/schema.ts";
 import { createContextEngine } from "../context/context-engine.ts";
-import { type EmbeddingRuntime, startEmbeddingRuntime } from "../context/embedding-runtime.ts";
+import { createIdleEmbeddingRuntime, type EmbeddingRuntime } from "../context/embedding-runtime.ts";
 import type { ContextEngine, IndexProgress } from "../context/engine-types.ts";
 import { ensureVectorExtension } from "../context/vector-extension.ts";
 import { openMemoryStore } from "../memory/memory-store.ts";
@@ -38,7 +38,7 @@ async function startEmbeddings(
     return undefined;
   }
   try {
-    return await startEmbeddingRuntime({
+    return await createIdleEmbeddingRuntime({
       binaryPath: request.config.runtime.serverBinary,
       modelPath: join(request.paths.models, embedding.file),
       logFile: join(request.paths.logs, EMBEDDING_SERVER_LOG),

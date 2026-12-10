@@ -15,16 +15,16 @@ const USAGE = `sime ${packageJson.version}
 
 Uso:
   sime                  abre o chat no diretório atual
-  sime setup [--model <id>]  configura hardware, runtime, modelo e chave da Anthropic
+  sime setup [--model <id>] [--strong-model <id>]  configura hardware, runtime, modelos e chave da Anthropic
   sime doctor           confere a instalação
   sime index [pasta]    indexa a pasta (padrão: diretório atual) sem abrir o chat
   sime --version        mostra a versão`;
 
-function readModelOption(args: readonly string[]): string | undefined {
-  const index = args.indexOf("--model");
+function readOption(args: readonly string[], flag: string, example: string): string | undefined {
+  const index = args.indexOf(flag);
   if (index === -1) return undefined;
   const value = args[index + 1];
-  if (!value) throw new Error("Opção --model sem valor; esperado um id, ex.: --model qwen3.5-4b");
+  if (!value) throw new Error(`Opção ${flag} sem valor; esperado um id, ex.: ${flag} ${example}`);
   return value;
 }
 
@@ -32,7 +32,10 @@ async function setupCommand(paths: SimePaths, args: readonly string[]): Promise<
   const config = await runSetup({
     paths,
     env: process.env,
-    options: { model: readModelOption(args) },
+    options: {
+      model: readOption(args, "--model", "qwen3.5-4b"),
+      strongModel: readOption(args, "--strong-model", "qwen3.5-9b"),
+    },
     report: (line) => process.stdout.write(`${line}\n`),
     smokeTest: (candidate) => smokeTestLocalModel(paths, candidate),
   });

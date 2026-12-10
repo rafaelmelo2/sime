@@ -59,6 +59,10 @@ export type CatalogModel = Readonly<{
   bytes: number;
   sha256: string;
   minVramMiB: number;
+  /** VRAM medida com o modelo inteiro na GPU: 16k de contexto, KV q8_0, `-np 1` (ADR 0002). */
+  requiredMiB: number;
+  /** `block_count` do GGUF (n_layer do llama-server). */
+  layers: number;
 }>;
 
 /** Ordenado do maior para o menor: o primeiro que cabe na VRAM vence. */
@@ -70,6 +74,8 @@ export const LOCAL_MODELS: readonly CatalogModel[] = [
     bytes: 5_680_522_464,
     sha256: "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
     minVramMiB: 8000,
+    requiredMiB: 5536, // medido: delta de memory.used com 16k, KV q8_0, -np 1 (RTX 3060, 4B descarregado)
+    layers: 32,
   },
   {
     id: "qwen3.5-4b",
@@ -78,10 +84,12 @@ export const LOCAL_MODELS: readonly CatalogModel[] = [
     bytes: 2_740_937_888,
     sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
     minVramMiB: 3500,
+    requiredMiB: 3200,
+    layers: 32,
   },
 ];
 
-export type EmbeddingCatalogModel = Omit<CatalogModel, "minVramMiB">;
+export type EmbeddingCatalogModel = Omit<CatalogModel, "minVramMiB" | "requiredMiB" | "layers">;
 
 /** Modelo de embedding da busca vetorial (SPEC §7); roda em CPU, então não depende de VRAM. */
 export const EMBEDDING_MODEL: EmbeddingCatalogModel = {
@@ -129,6 +137,37 @@ export function selectLocalModel(hardware: HardwareInfo, overrideId?: string): L
     contextTokens: DEFAULT_LOCAL_CONTEXT_TOKENS,
     gpuLayers: maxVramMiB >= model.minVramMiB ? ALL_LAYERS_ON_GPU : NO_LAYERS_ON_GPU,
   };
+}
+
+/** VRAM total mínima para oferecer o modelo forte: o 9B precisa de folga sobre os 4B ou mais de arquivo. */
+const MIN_TOTAL_VRAM_FOR_STRONG_MODEL_MIB = 8000;
+const PRIMARY_MODEL_FOR_STRONG_ID = "qwen3.5-4b";
+const STRONG_MODEL_ID = "qwen3.5-9b";
+
+function toLocalConfig(model: CatalogModel): LocalModelConfig {
+  return {
+    id: model.id,
+    file: model.file,
+    contextTokens: DEFAULT_LOCAL_CONTEXT_TOKENS,
+    gpuLayers: ALL_LAYERS_ON_GPU,
+  };
+}
+
+/**
+ * Modelo forte local (SPEC §6.2). `overrideId` (`--strong-model`) força um do catálogo; sem ele,
+ * só é oferecido o 9B quando a VRAM total chega a 8000 MiB e o principal é o 4B.
+ * `gpuLayers` fica em -1: o Model Manager planeja as camadas pela VRAM livre a cada carga.
+ */
+export function selectStrongModel(
+  hardware: HardwareInfo,
+  primary: LocalModelConfig,
+  overrideId?: string,
+): LocalModelConfig | undefined {
+  if (overrideId) return toLocalConfig(findModel(overrideId));
+  const maxVramMiB = Math.max(0, ...hardware.gpus.map((gpu) => gpu.vramMiB));
+  const isOffered =
+    maxVramMiB >= MIN_TOTAL_VRAM_FOR_STRONG_MODEL_MIB && primary.id === PRIMARY_MODEL_FOR_STRONG_ID;
+  return isOffered ? toLocalConfig(findModel(STRONG_MODEL_ID)) : undefined;
 }
 
 /** Abaixo disso, os ~244 MiB do embedding com GPU visível apertam o modelo de chat no alvo de 4 GB. */

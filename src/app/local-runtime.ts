@@ -3,20 +3,12 @@ import { join } from "node:path";
 import type { SimePaths } from "../config/paths.ts";
 import type { SimeConfig } from "../config/schema.ts";
 import { type LlamaServer, startLlamaServer } from "../models/llama-server.ts";
+import { QWEN_NON_THINKING_SAMPLING } from "../models/qwen-sampling.ts";
 import { createOpenAICompatibleProvider } from "../providers/openai-compatible.ts";
 import type { ModelProvider } from "../providers/types.ts";
 
 const LLAMA_SERVER_LOG = "llama-server.log";
 const SMOKE_TEST_MAX_TOKENS = 8;
-
-/** Valores recomendados no card do Qwen3.5 para o modo sem raciocínio. */
-const QWEN_NON_THINKING_SAMPLING = {
-  temperature: 0.7,
-  top_p: 0.8,
-  top_k: 20,
-  min_p: 0,
-  presence_penalty: 1.5,
-} as const;
 
 /** Sobe o llama-server da config; quem chama é dono do `stop()`. */
 export async function startConfiguredServer(

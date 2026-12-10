@@ -46,10 +46,15 @@ function makeDeps(overrides: Partial<SetupDeps> = {}): SetupDeps {
   };
 }
 
-const request = (smokeTest: () => Promise<void>, deps: SetupDeps, model?: string) => ({
+const request = (
+  smokeTest: () => Promise<void>,
+  deps: SetupDeps,
+  model?: string,
+  strongModel?: string,
+) => ({
   paths,
   env: {},
-  options: { model },
+  options: { model, strongModel },
   report: (line: string) => lines.push(line),
   smokeTest,
   deps,
@@ -133,4 +138,35 @@ test("chave inválida pede de novo", async () => {
   await runSetup(request(async () => {}, deps));
   expect(lines).toContain("Chave inválida ou vazia.");
   expect((await loadCredentials(paths, {}))?.anthropicApiKey).toBe("good");
+});
+
+test("principal 4B com 12 GB baixa o 9B como modelo forte e grava na config", async () => {
+  const downloads: string[] = [];
+  const deps = makeDeps({ downloadVerified: async (req) => void downloads.push(req.destination) });
+  const config = await runSetup(request(async () => {}, deps, "qwen3.5-4b"));
+  expect(config.strongLocalModel?.id).toBe("qwen3.5-9b");
+  expect(downloads.some((path) => path.endsWith("Qwen3.5-9B-Q4_K_M.gguf"))).toBe(true);
+  expect((await loadConfig(paths))?.strongLocalModel?.id).toBe("qwen3.5-9b");
+});
+
+test("sem VRAM e sem a flag, não baixa o modelo forte", async () => {
+  const small = { ...hardware, gpus: [{ name: "GTX", vramMiB: 4096, driverVersion: "595.95" }] };
+  const downloads: string[] = [];
+  const deps = makeDeps({
+    detectHardware: async () => small,
+    downloadVerified: async (req) => void downloads.push(req.destination),
+  });
+  const config = await runSetup(request(async () => {}, deps));
+  expect(config.strongLocalModel).toBeUndefined();
+  expect(downloads.some((path) => path.includes("9B"))).toBe(false);
+});
+
+test("--strong-model força o 9B mesmo sem VRAM e a etapa é retomável", async () => {
+  const small = { ...hardware, gpus: [{ name: "GTX", vramMiB: 4096, driverVersion: "595.95" }] };
+  const deps = makeDeps({ detectHardware: async () => small });
+  const config = await runSetup(request(async () => {}, deps, undefined, "qwen3.5-9b"));
+  expect(config.strongLocalModel?.id).toBe("qwen3.5-9b");
+  const before = calls.download;
+  await runSetup(request(async () => {}, deps, undefined, "qwen3.5-9b"));
+  expect(calls.download).toBe(before);
 });

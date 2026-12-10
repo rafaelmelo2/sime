@@ -41,3 +41,69 @@ export async function startEmbeddingRuntime(
   });
   return { embedder, stop: server.stop };
 }
+
+/** Sem uso por este tempo, o servidor de embedding é desligado para liberar RAM e VRAM. */
+export const EMBEDDING_IDLE_MS = 10 * 60_000;
+
+export type IdleEmbedderOptions = Readonly<{
+  start: () => Promise<EmbeddingRuntime>;
+  dimensions: number;
+  idleMs?: number;
+}>;
+
+/**
+ * Embedder que sobe o servidor na primeira chamada e o desliga após `idleMs` sem uso.
+ * Chamadas simultâneas compartilham a mesma subida; o `stop()` final vale em qualquer estado.
+ */
+export function createIdleEmbedder(options: IdleEmbedderOptions): EmbeddingRuntime {
+  const idleMs = options.idleMs ?? EMBEDDING_IDLE_MS;
+  let running: Promise<EmbeddingRuntime> | undefined;
+  let pending = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  function shutdown(): Promise<void> {
+    clearTimeout(timer);
+    timer = undefined;
+    const previous = running;
+    running = undefined;
+    return previous ? previous.then((runtime) => runtime.stop()) : Promise.resolve();
+  }
+
+  function armTimer(): void {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (pending === 0) void shutdown();
+    }, idleMs);
+    timer.unref();
+  }
+
+  async function withRuntime<T>(use: (embedder: Embedder) => Promise<T>): Promise<T> {
+    clearTimeout(timer);
+    pending++;
+    try {
+      running ??= options.start().catch((error: unknown) => {
+        running = undefined; // falha na subida não fica em cache: a próxima chamada tenta de novo
+        throw error;
+      });
+      return await use((await running).embedder);
+    } finally {
+      pending--;
+      if (running) armTimer();
+    }
+  }
+
+  const embedder: Embedder = {
+    dimensions: options.dimensions,
+    embedDocuments: (texts, signal) => withRuntime((inner) => inner.embedDocuments(texts, signal)),
+    embedQuery: (text, signal) => withRuntime((inner) => inner.embedQuery(text, signal)),
+  };
+  return { embedder, stop: shutdown };
+}
+
+/** Versão sob demanda de `startEmbeddingRuntime`: nada sobe até o primeiro uso. */
+export function createIdleEmbeddingRuntime(options: EmbeddingRuntimeOptions): EmbeddingRuntime {
+  return createIdleEmbedder({
+    start: () => startEmbeddingRuntime(options),
+    dimensions: options.dimensions ?? DEFAULT_EMBEDDING_DIMENSIONS,
+  });
+}

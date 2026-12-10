@@ -4,14 +4,13 @@ import type { SimePaths } from "../config/paths.ts";
 import type { Credentials, SimeConfig } from "../config/schema.ts";
 import { createHarness } from "../harness/create-harness.ts";
 import type { Harness } from "../harness/types.ts";
-import type { LlamaServer } from "../models/llama-server.ts";
 import { openPolicyStore } from "../permissions/policy-store.ts";
 import { createAnthropicProvider } from "../providers/anthropic.ts";
+import type { ModelProvider } from "../providers/types.ts";
 import type { SessionStore } from "../sessions/types.ts";
 import { createSessionTools } from "../tools/index.ts";
 import { createToolRegistry } from "../tools/registry.ts";
 import type { ContextRuntime } from "./context-runtime.ts";
-import { createLocalProvider } from "./local-runtime.ts";
 import { createTeamTools, describeTeamForPrompt } from "./team-tools.ts";
 
 /** Nomes que os agentes podem pedir no frontmatter além das ferramentas da sessão. */
@@ -22,7 +21,8 @@ export type AssembleRequest = Readonly<{
   config: SimeConfig;
   credentials: Credentials;
   workspace: string;
-  server: LlamaServer;
+  /** Modelos locais do Model Manager: o principal e, se configurado, o forte (SPEC §10, nível 2). */
+  localProviders: Readonly<{ local: ModelProvider; strong?: ModelProvider }>;
   context: ContextRuntime;
   sessionStore: SessionStore;
 }>;
@@ -50,16 +50,18 @@ export async function assembleHarness(request: AssembleRequest): Promise<Harness
     knownTools: [...baseTools.map((tool) => tool.name), ...DELEGATION_TOOL_NAMES],
   });
   const providers = {
-    local: createLocalProvider(request.server),
+    ...request.localProviders,
     remote: createAnthropicProvider({
       apiKey: request.credentials.anthropicApiKey,
       model: request.config.remote.model,
+      effort: request.config.remote.effort,
     }),
   };
   const teamTools = createTeamTools({
     catalog,
     baseTools,
     providers,
+    cloudConsent: request.config.remote.consent,
     context: request.context.engine,
     workspace: request.workspace,
     getHarness,

@@ -6,6 +6,7 @@ import type { PermissionDecision } from "../permissions/policy.ts";
 import type { SessionSummary } from "../sessions/types.ts";
 import type { ToolContext, ToolRisk } from "../tools/types.ts";
 import type { ApprovalDecision } from "./approvals.ts";
+import type { UsageTotals } from "./usage-totals.ts";
 
 export type PermissionEntry = Readonly<{
   tool: string;
@@ -41,6 +42,8 @@ export type Harness = Readonly<{
   listSessions: () => readonly SessionSummary[];
   selectProvider: (choice: ProviderChoice) => void;
   getStatus: () => HarnessStatus;
+  /** Tokens e custo da sessão (inclui subagentes), local e remoto separados. */
+  getUsageTotals: () => UsageTotals;
   /** Estatísticas do índice; nulo sem Context Engine. */
   getContextStats: () => IndexStats | null;
   /** Referências do contexto da última mensagem; nulo se ainda não houve busca. */

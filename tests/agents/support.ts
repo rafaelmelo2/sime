@@ -11,7 +11,7 @@ import type { RegisteredTool } from "../../src/tools/registry.ts";
 import { createFakeEngine } from "../fake-context-engine.ts";
 import { makeContext, makeWorkspace } from "../helpers.ts";
 
-const usage = { inputTokens: 1, outputTokens: 1 };
+const usage = { inputTokens: 1, outputTokens: 1, cacheWriteTokens: 0, cacheReadTokens: 0 };
 
 export const textStep = (text: string): ProviderStreamEvent[] => [
   { kind: "text", text },
@@ -32,6 +32,7 @@ export function scripted(
   return {
     id,
     kind: "local",
+    maxOutputTokens: 4096,
     streamChat: async function* (request) {
       requests.push({ messages: request.messages, tools: request.tools.map((t) => t.name) });
       for (const event of steps[call++] ?? []) yield event;
@@ -77,6 +78,8 @@ export async function makeRunner(options: {
   provider: ModelProvider;
   tools?: readonly RegisteredTool[];
   remote?: ModelProvider;
+  strong?: ModelProvider;
+  keepUsageEvents?: boolean;
   maxDepth?: number;
   userAgents?: Record<string, string>;
   withEngine?: ReturnType<typeof createFakeEngine>;
@@ -84,13 +87,15 @@ export async function makeRunner(options: {
 }): Promise<{ runner: AgentRunner; events: SimeEvent[]; catalog: AgentCatalog }> {
   const bus = createEventBus();
   const events: SimeEvent[] = [];
-  bus.onAny((event) => events.push(event));
+  bus.onAny((event) => {
+    if (options.keepUsageEvents || event.type !== "usage.recorded") events.push(event);
+  });
   const catalog = await makeCatalog(["delegate_task", "run_plan"], options.userAgents);
   const { signal: _signal, ...toolContext } = makeContext(makeWorkspace());
   const runner = createAgentRunner({
     catalog,
     tools: options.tools ?? [],
-    providers: { local: options.provider, remote: options.remote },
+    providers: { local: options.provider, strong: options.strong, remote: options.remote },
     bus,
     toolContext,
     context: options.withEngine,

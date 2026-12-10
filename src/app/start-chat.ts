@@ -7,7 +7,7 @@ import type { SimeEvent } from "../events/types.ts";
 import { createSqliteSessionStore } from "../sessions/sqlite-store.ts";
 import { assembleHarness } from "./assemble-harness.ts";
 import { startContextRuntime } from "./context-runtime.ts";
-import { startConfiguredServer } from "./local-runtime.ts";
+import { createConfiguredModelManager, createManagedProviders } from "./model-manager-runtime.ts";
 
 export type ChatRequest = Readonly<{
   paths: SimePaths;
@@ -26,8 +26,12 @@ function shouldAutoIndex(workspace: string): boolean {
 export async function startChat(request: ChatRequest): Promise<void> {
   process.stdout.write("Iniciando o modelo local e o índice do projeto...\n");
   let emit: (event: SimeEvent) => void = () => {};
-  const [server, context] = await Promise.all([
-    startConfiguredServer(request.paths, request.config),
+  const manager = await createConfiguredModelManager(request.paths, request.config, (event) =>
+    emit(event),
+  );
+  const [, context] = await Promise.all([
+    // Sobe o modelo principal já: erro de runtime aparece antes do chat, não na 1ª mensagem.
+    manager.acquire("primary"),
     startContextRuntime({
       paths: request.paths,
       config: request.config,
@@ -40,12 +44,17 @@ export async function startChat(request: ChatRequest): Promise<void> {
   const sessionStore = createSqliteSessionStore(request.paths.sessionsDb);
   const stopAll = async () => {
     await context.stop();
-    await server.stop();
+    await manager.stop();
     sessionStore.close();
   };
   process.once("SIGTERM", () => void stopAll().then(() => process.exit(0)));
   try {
-    const harness = await assembleHarness({ ...request, server, context, sessionStore });
+    const harness = await assembleHarness({
+      ...request,
+      localProviders: createManagedProviders(manager),
+      context,
+      sessionStore,
+    });
     emit = (event) => harness.bus.emit(event);
     for (const message of context.warnings) emit({ type: "status", message });
     if (shouldAutoIndex(request.workspace)) void harness.reindexWorkspace();

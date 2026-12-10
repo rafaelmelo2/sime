@@ -18,7 +18,7 @@ const config: SimeConfig = {
   version: 1,
   runtime: { build: "b13146", variant: "cpu", serverBinary: "/x/llama-server" },
   localModel: { id: "qwen3.5-4b", file: "m.gguf", contextTokens: 16384, gpuLayers: 0 },
-  remote: { provider: "anthropic", model: "claude-opus-5-5" },
+  remote: { provider: "anthropic", model: "claude-opus-5-5", effort: "high", consent: "ask" },
   permissions: { extraReadRoots: [] },
 };
 
@@ -59,4 +59,12 @@ test("variável de ambiente tem precedência sobre o arquivo", async () => {
 
 test("sem arquivo nem variável, credencial é undefined", async () => {
   expect(await loadCredentials(paths, {})).toBeUndefined();
+});
+
+test("config anterior à Fase 4 continua válida: effort high e consent ask por padrão", async () => {
+  const { effort: _effort, consent: _consent, ...oldRemote } = config.remote;
+  await saveConfig(paths, config);
+  await writeFile(paths.configFile, JSON.stringify({ ...config, remote: oldRemote }));
+  const loaded = await loadConfig(paths);
+  expect(loaded?.remote).toMatchObject({ effort: "high", consent: "ask" });
 });

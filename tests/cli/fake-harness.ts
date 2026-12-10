@@ -1,11 +1,13 @@
 import type { AgentDefinition } from "../../src/agents/types.ts";
 import { createEventBus } from "../../src/events/bus.ts";
 import type { Harness, HarnessStatus, PermissionEntry } from "../../src/harness/types.ts";
+import { emptyUsageTotals, type UsageTotals } from "../../src/harness/usage-totals.ts";
 import type { PermissionDecision } from "../../src/permissions/policy.ts";
 
 export type FakeHarness = Harness & {
   calls: string[];
   setBusy: (isBusy: boolean) => void;
+  setUsage: (totals: UsageTotals) => void;
   agents: AgentDefinition[];
   agentWarnings: string[];
   permissions: PermissionEntry[];
@@ -15,6 +17,7 @@ export function createFakeHarness(): FakeHarness {
   const bus = createEventBus();
   const calls: string[] = [];
   let isBusy = false;
+  let usage = emptyUsageTotals();
   const agents: AgentDefinition[] = [];
   const agentWarnings: string[] = [];
   const permissions: PermissionEntry[] = [
@@ -34,6 +37,9 @@ export function createFakeHarness(): FakeHarness {
     agents,
     agentWarnings,
     permissions,
+    setUsage: (value: UsageTotals) => {
+      usage = value;
+    },
     setBusy: (value) => {
       isBusy = value;
     },
@@ -53,6 +59,7 @@ export function createFakeHarness(): FakeHarness {
     listSessions: () => [],
     selectProvider: (choice) => calls.push(`provider:${choice}`),
     getStatus: status,
+    getUsageTotals: () => usage,
     getContextStats: () => null,
     getLastContext: () => null,
     reindexWorkspace: async () => {

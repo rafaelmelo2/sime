@@ -16,6 +16,7 @@ import { createMemoryActions } from "./memory-actions.ts";
 import { createPermissionActions } from "./permission-actions.ts";
 import { createContextSession } from "./session-context.ts";
 import type { Harness, ProviderChoice } from "./types.ts";
+import { addUsage, emptyUsageTotals, sumUsage, type UsageTotals } from "./usage-totals.ts";
 
 const SESSION_LIST_LIMIT = 50;
 
@@ -59,6 +60,7 @@ export function createHarness(options: HarnessOptions): Harness {
   let history: ChatMessage[] = [];
   let choice: ProviderChoice = "local";
   let turn: Turn | null = null;
+  let usageTotals: UsageTotals = emptyUsageTotals();
   const contextSession = createContextSession({
     engine: options.context,
     memory: options.memory,
@@ -75,6 +77,9 @@ export function createHarness(options: HarnessOptions): Harness {
     bus,
   });
 
+  bus.on("usage.recorded", (event) => {
+    usageTotals = addUsage(usageTotals, event);
+  });
   bus.onAny((event) => {
     if (PERSISTED_EVENT_TYPES.has(event.type))
       options.sessionStore.append(sessionId, redactSecrets(event));
@@ -83,6 +88,7 @@ export function createHarness(options: HarnessOptions): Harness {
   function startSession(): void {
     sessionId = options.sessionStore.createSession(options.workspace).id;
     history = [];
+    usageTotals = emptyUsageTotals();
     contextSession.reset();
     bus.emit({ type: "session.created", sessionId, workspace: options.workspace });
   }
@@ -161,6 +167,7 @@ export function createHarness(options: HarnessOptions): Harness {
     }
     sessionId = id;
     history = rebuildMessages(events);
+    usageTotals = sumUsage(events.map((stored) => stored.event));
     contextSession.reset();
     bus.emit({ type: "session.resumed", sessionId, workspace: options.workspace });
     bus.emit({ type: "transcript.replayed", entries: toTranscript(history) });
@@ -225,6 +232,7 @@ export function createHarness(options: HarnessOptions): Harness {
       modelId: currentProvider().id,
       isBusy: turn !== null,
     }),
+    getUsageTotals: () => usageTotals,
     getContextStats: () => options.context?.stats() ?? null,
     getLastContext: () => contextSession.lastReferences(),
     reindexWorkspace,
