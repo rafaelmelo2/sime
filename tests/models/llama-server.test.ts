@@ -1,0 +1,55 @@
+import { expect, test } from "bun:test";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { buildServerArgs, startLlamaServer } from "../../src/models/llama-server.ts";
+import { makeWorkspace } from "../helpers.ts";
+
+function writeFakeBinary(dir: string, body: string): string {
+  const path = join(dir, "llama-server");
+  writeFileSync(path, `#!/usr/bin/env bash\n${body}\n`);
+  chmodSync(path, 0o755);
+  return path;
+}
+
+const base = { modelPath: "/m/Qwen3.gguf", contextTokens: 16384, gpuLayers: -1 };
+
+test("flags: um slot, -ngl 99 para -1 e só loopback", () => {
+  const args = buildServerArgs({ ...base, binaryPath: "x", logFile: "y" }, 1234).join(" ");
+  expect(args).toContain("-np 1");
+  expect(args).toContain("-ngl 99");
+  expect(args).toContain("--host 127.0.0.1 --port 1234");
+  expect(args).toContain("--no-webui");
+});
+
+test("sobe, responde /health e para com SIGTERM", async () => {
+  const dir = makeWorkspace();
+  const serverScript = join(dir, "fake.ts");
+  writeFileSync(
+    serverScript,
+    "Bun.serve({ port: Number(process.argv[2]), hostname: '127.0.0.1', fetch: () => new Response('ok') });",
+  );
+  const bun = process.execPath;
+  const binaryPath = writeFakeBinary(
+    dir,
+    `while [ "$1" != "--port" ]; do shift; done\nexec ${bun} ${serverScript} "$2"`,
+  );
+  const server = await startLlamaServer({
+    ...base,
+    binaryPath,
+    logFile: join(dir, "logs", "llama.log"),
+  });
+  expect((await fetch(`${server.baseUrl}/health`)).status).toBe(200);
+  expect(server.modelId).toBe("Qwen3");
+  await server.stop();
+  await expect(fetch(`${server.baseUrl}/health`)).rejects.toThrow();
+});
+
+test("falha cedo mostrando o fim do log quando o processo morre", async () => {
+  const dir = makeWorkspace();
+  const binaryPath = writeFakeBinary(dir, "echo 'modelo corrompido' >&2\nexit 3");
+  const logFile = join(dir, "llama.log");
+  await expect(startLlamaServer({ ...base, binaryPath, logFile })).rejects.toThrow(
+    /código 3[\s\S]*modelo corrompido/,
+  );
+  expect(readFileSync(logFile, "utf8")).toContain("modelo corrompido");
+});

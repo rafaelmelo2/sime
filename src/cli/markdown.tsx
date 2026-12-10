@@ -1,0 +1,77 @@
+import { Box, Text } from "ink";
+import type { ReactNode } from "react";
+import {
+  type InlineSegment,
+  type MarkdownBlock,
+  parseInline,
+  parseMarkdown,
+} from "./markdown-parse.ts";
+
+const HEADING_COLOR = "cyan";
+const CODE_COLOR = "yellow";
+
+function InlineText({ text }: { text: string }): ReactNode {
+  return (
+    <Text>
+      {parseInline(text).map((segment, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: segmentos são estáticos e sem identidade própria
+        <Segment key={index} segment={segment} />
+      ))}
+    </Text>
+  );
+}
+
+function Segment({ segment }: { segment: InlineSegment }): ReactNode {
+  if (segment.kind === "bold") return <Text bold>{segment.text}</Text>;
+  if (segment.kind === "code") return <Text color={CODE_COLOR}>{segment.text}</Text>;
+  return <Text>{segment.text}</Text>;
+}
+
+function CodeBlock({ lines }: { lines: readonly string[] }): ReactNode {
+  return (
+    <Box borderStyle="round" borderColor="gray" paddingX={1} flexDirection="column">
+      {lines.map((line, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: linhas de código podem repetir
+        <Text key={index} color={CODE_COLOR}>
+          {line === "" ? " " : line}
+        </Text>
+      ))}
+    </Box>
+  );
+}
+
+function BlockView({ block }: { block: MarkdownBlock }): ReactNode {
+  if (block.kind === "heading") {
+    return (
+      <Text bold color={HEADING_COLOR}>
+        {block.text}
+      </Text>
+    );
+  }
+  if (block.kind === "code") return <CodeBlock lines={block.lines} />;
+  if (block.kind === "list") {
+    return (
+      <Box flexDirection="column">
+        {block.items.map((item, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: itens podem repetir
+          <Box key={index}>
+            <Text>{"• "}</Text>
+            <InlineText text={item} />
+          </Box>
+        ))}
+      </Box>
+    );
+  }
+  return <InlineText text={block.text} />;
+}
+
+export function Markdown({ source }: { source: string }): ReactNode {
+  return (
+    <Box flexDirection="column" gap={1}>
+      {parseMarkdown(source).map((block, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: blocos não têm id
+        <BlockView key={index} block={block} />
+      ))}
+    </Box>
+  );
+}

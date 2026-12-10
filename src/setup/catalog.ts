@@ -1,0 +1,124 @@
+import {
+  DEFAULT_LOCAL_CONTEXT_TOKENS,
+  type LocalModelConfig,
+  type RuntimeVariant,
+} from "../config/schema.ts";
+import type { HardwareInfo } from "./hardware.ts";
+
+export const RUNTIME_BUILD = "b13146";
+export const RUNTIME_BASE_URL = `https://github.com/ggml-org/llama.cpp/releases/download/${RUNTIME_BUILD}/`;
+export const REMOTE_MODEL_ID = "claude-opus-5-5";
+
+/** Driver mínimo que roda o CUDA 12.8 da build fixa. */
+const MIN_CUDA_12_8_DRIVER_MAJOR = 570;
+const ALL_LAYERS_ON_GPU = -1;
+const NO_LAYERS_ON_GPU = 0;
+
+export type RuntimeAsset = Readonly<{ file: string; sha256: string }>;
+
+export const RUNTIME_ASSETS: Readonly<Record<RuntimeVariant, readonly RuntimeAsset[]>> = {
+  "cuda-12.8": [
+    {
+      file: "llama-b13146-bin-ubuntu-cuda-12.8-x64.tar.gz",
+      sha256: "70791e56bc2887a4d1639b2080a86dfd4e47e153d3e7566e84cc75e0105594c0",
+    },
+    {
+      file: "cudart-llama-b13146-bin-ubuntu-cuda-12.8-x64.tar.gz",
+      sha256: "413ff751602f8c267e48c8836a08092123f1173ef3d1d93e52b673f029908d23",
+    },
+  ],
+  "cuda-13.5": [
+    {
+      file: "llama-b13146-bin-ubuntu-cuda-13.5-x64.tar.gz",
+      sha256: "56958b6dacec8448e20d7baab3bdae3cd6f4fa3be3d26926455a2ac4ca634d25",
+    },
+    {
+      file: "cudart-llama-b13146-bin-ubuntu-cuda-13.5-x64.tar.gz",
+      sha256: "b323332d8f310ff12a7fd87f55f61880da3dea6ee014a006d676203660c8b4fd",
+    },
+  ],
+  vulkan: [
+    {
+      file: "llama-b13146-bin-ubuntu-vulkan-x64.tar.gz",
+      sha256: "fddf8052d740f6c072e2deff3a9e8d8194a7f6a51ef57330d97eb7f51c3db331",
+    },
+  ],
+  cpu: [
+    {
+      file: "llama-b13146-bin-ubuntu-x64.tar.gz",
+      sha256: "804a500dba2cd0096970128fa826a8ba9b60c614ec190407d6ca520183aa9dda",
+    },
+  ],
+};
+
+export type CatalogModel = Readonly<{
+  id: string;
+  repo: string;
+  file: string;
+  bytes: number;
+  sha256: string;
+  minVramMiB: number;
+}>;
+
+/** Ordenado do maior para o menor: o primeiro que cabe na VRAM vence. */
+export const LOCAL_MODELS: readonly CatalogModel[] = [
+  {
+    id: "qwen3.5-9b",
+    repo: "unsloth/Qwen3.5-9B-GGUF",
+    file: "Qwen3.5-9B-Q4_K_M.gguf",
+    bytes: 5_680_522_464,
+    sha256: "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    minVramMiB: 8000,
+  },
+  {
+    id: "qwen3.5-4b",
+    repo: "unsloth/Qwen3.5-4B-GGUF",
+    file: "Qwen3.5-4B-Q4_K_M.gguf",
+    bytes: 2_740_937_888,
+    sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+    minVramMiB: 3500,
+  },
+];
+
+export function modelUrl(model: CatalogModel): string {
+  return `https://huggingface.co/${model.repo}/resolve/main/${model.file}`;
+}
+
+function driverMajor(driverVersion: string): number {
+  return Number.parseInt(driverVersion, 10);
+}
+
+export function selectRuntimeVariant(hardware: HardwareInfo): RuntimeVariant {
+  const hasCompatibleDriver = hardware.gpus.some(
+    (gpu) => driverMajor(gpu.driverVersion) >= MIN_CUDA_12_8_DRIVER_MAJOR,
+  );
+  return hasCompatibleDriver ? "cuda-12.8" : "cpu";
+}
+
+function findModel(id: string): CatalogModel {
+  const found = LOCAL_MODELS.find((model) => model.id === id);
+  if (found) return found;
+  const known = LOCAL_MODELS.map((model) => model.id).join(", ");
+  throw new Error(`Modelo "${id}" não existe no catálogo. Disponíveis: ${known}`);
+}
+
+function pickModelForVram(maxVramMiB: number): CatalogModel {
+  const fits = LOCAL_MODELS.find((model) => maxVramMiB >= model.minVramMiB);
+  return fits ?? findModel("qwen3.5-4b");
+}
+
+/** Escolhe o modelo local pela maior VRAM; `overrideId` força um modelo do catálogo. */
+export function selectLocalModel(hardware: HardwareInfo, overrideId?: string): LocalModelConfig {
+  const maxVramMiB = Math.max(0, ...hardware.gpus.map((gpu) => gpu.vramMiB));
+  const model = overrideId ? findModel(overrideId) : pickModelForVram(maxVramMiB);
+  return {
+    id: model.id,
+    file: model.file,
+    contextTokens: DEFAULT_LOCAL_CONTEXT_TOKENS,
+    gpuLayers: maxVramMiB >= model.minVramMiB ? ALL_LAYERS_ON_GPU : NO_LAYERS_ON_GPU,
+  };
+}
+
+export function findCatalogModel(id: string): CatalogModel {
+  return findModel(id);
+}

@@ -1,0 +1,35 @@
+import type { z } from "zod";
+import type { ToolSpec } from "../providers/types.ts";
+
+/**
+ * Risco declarado pela ferramenta. A política de permissões decide o que precisa
+ * de aprovação a partir dele (SPEC §14): leitura dentro das raízes é livre,
+ * escrita e comando passam pelo usuário.
+ */
+export type ToolRisk = "read" | "write" | "execute";
+
+export type ApprovalRequest = Readonly<{ tool: string; summary: string }>;
+
+export type ToolContext = Readonly<{
+  workspaceRoot: string;
+  readRoots: readonly string[];
+  signal: AbortSignal;
+  requestApproval: (request: ApprovalRequest) => Promise<boolean>;
+}>;
+
+export type ToolOutcome = Readonly<{ ok: boolean; output: string }>;
+
+export type ToolDefinition<Input> = Readonly<{
+  name: string;
+  description: string;
+  risk: ToolRisk;
+  inputSchema: z.ZodType<Input>;
+  /** Frase curta mostrada ao pedir aprovação. */
+  describeCall: (input: Input, context: ToolContext) => string;
+  run: (input: Input, context: ToolContext) => Promise<ToolOutcome>;
+}>;
+
+export type ToolRegistry = Readonly<{
+  specs: () => readonly ToolSpec[];
+  execute: (name: string, rawInput: unknown, context: ToolContext) => Promise<ToolOutcome>;
+}>;

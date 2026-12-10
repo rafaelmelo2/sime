@@ -1,0 +1,90 @@
+import { access, constants, stat } from "node:fs/promises";
+import { join } from "node:path";
+import type { SimePaths } from "../config/paths.ts";
+import type { SimeConfig } from "../config/schema.ts";
+import { loadConfig, loadCredentials } from "../config/store.ts";
+import { queryGpus } from "./hardware.ts";
+
+export type DoctorCheck = Readonly<{ name: string; ok: boolean; detail: string }>;
+
+const NEEDS_CONFIG = "depende de uma config válida; rode: sime setup";
+
+async function isExecutable(file: string): Promise<boolean> {
+  try {
+    await access(file, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function isFile(file: string): Promise<boolean> {
+  try {
+    return (await stat(file)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+async function checkConfig(paths: SimePaths): Promise<{ check: DoctorCheck; config?: SimeConfig }> {
+  const name = "Config válida";
+  try {
+    const config = await loadConfig(paths);
+    if (!config) return { check: { name, ok: false, detail: "não encontrada; rode: sime setup" } };
+    return { check: { name, ok: true, detail: paths.configFile }, config };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return { check: { name, ok: false, detail } };
+  }
+}
+
+async function checkBinary(config: SimeConfig | undefined): Promise<DoctorCheck> {
+  const name = "Binário llama-server";
+  if (!config) return { name, ok: false, detail: NEEDS_CONFIG };
+  const file = config.runtime.serverBinary;
+  const ok = await isExecutable(file);
+  return { name, ok, detail: ok ? file : `não existe ou não é executável: ${file}` };
+}
+
+async function checkModel(paths: SimePaths, config: SimeConfig | undefined): Promise<DoctorCheck> {
+  const name = "Modelo local";
+  if (!config) return { name, ok: false, detail: NEEDS_CONFIG };
+  const file = join(paths.models, config.localModel.file);
+  const ok = await isFile(file);
+  return { name, ok, detail: ok ? file : `arquivo ausente: ${file}` };
+}
+
+async function checkCredentials(
+  paths: SimePaths,
+  env: Record<string, string | undefined>,
+): Promise<DoctorCheck> {
+  const name = "Credencial da Anthropic";
+  try {
+    const found = await loadCredentials(paths, env);
+    const detail = found ? "presente" : "ausente; rode: sime setup";
+    return { name, ok: found !== undefined, detail };
+  } catch (error) {
+    return { name, ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function checkNvidiaSmi(): Promise<DoctorCheck> {
+  const name = "nvidia-smi";
+  const gpus = await queryGpus();
+  if (gpus.length === 0) return { name, ok: false, detail: "não respondeu ou sem GPU NVIDIA" };
+  return { name, ok: true, detail: gpus.map((gpu) => gpu.name).join(", ") };
+}
+
+export async function runDoctor(
+  paths: SimePaths,
+  env: Record<string, string | undefined>,
+): Promise<DoctorCheck[]> {
+  const { check, config } = await checkConfig(paths);
+  return [
+    check,
+    await checkBinary(config),
+    await checkModel(paths, config),
+    await checkCredentials(paths, env),
+    await checkNvidiaSmi(),
+  ];
+}

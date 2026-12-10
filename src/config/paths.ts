@@ -1,0 +1,42 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/** Variável que permite mover a pasta de dados (testes, instalações portáteis). */
+export const SIME_HOME_ENV = "SIME_HOME";
+
+export type SimePaths = Readonly<{
+  root: string;
+  config: string;
+  configFile: string;
+  credentialsFile: string;
+  setupStateFile: string;
+  models: string;
+  runtime: string;
+  sessions: string;
+  sessionsDb: string;
+  cache: string;
+  downloads: string;
+  logs: string;
+}>;
+
+/** Resolve o layout de ~/.sime (SPEC §17). Nada fixo no código: a raiz vem do ambiente. */
+export function resolveSimePaths(env: Record<string, string | undefined> = process.env): SimePaths {
+  const root = env[SIME_HOME_ENV] ?? join(homedir(), ".sime");
+  const config = join(root, "config");
+  const cache = join(root, "cache");
+  const sessions = join(root, "sessions");
+  return {
+    root,
+    config,
+    configFile: join(config, "config.json"),
+    credentialsFile: join(config, "credentials.json"),
+    setupStateFile: join(config, "setup-state.json"),
+    models: join(root, "models"),
+    runtime: join(root, "runtime"),
+    sessions,
+    sessionsDb: join(sessions, "sessions.db"),
+    cache,
+    downloads: join(cache, "downloads"),
+    logs: join(root, "logs"),
+  };
+}

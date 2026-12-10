@@ -1,0 +1,32 @@
+{
+  "name": "sime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Harness multiagente local-first para o terminal",
+  "bin": {
+    "sime": "src/main.ts"
+  },
+  "scripts": {
+    "start": "bun src/main.ts",
+    "setup": "bun src/main.ts setup",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check src tests",
+    "format": "biome format --write src tests",
+    "check": "bun run lint && bun run typecheck && bun test",
+    "build": "bun scripts/build.ts"
+  },
+  "dependencies": {
+    "ink": "^6.8.0",
+    "react": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.3.3",
+    "ink-testing-library": "^4.0.0",
+    "typescript": "^7.0.2"
+  }
+}
