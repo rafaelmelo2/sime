@@ -106,7 +106,7 @@ test("aprovado: executa e o resultado volta ao modelo", async () => {
   const turn = harness.sendUserMessage("escreva");
   await Bun.sleep(20);
   const request = events.find((e) => e.type === "approval.requested");
-  if (request?.type === "approval.requested") harness.resolveApproval(request.approvalId, true);
+  if (request?.type === "approval.requested") harness.resolveApproval(request.approvalId, "once");
   await turn;
   expect(events.find((e) => e.type === "tool.completed")).toMatchObject({ ok: true });
   expect(seen).toEqual([2, 4]);

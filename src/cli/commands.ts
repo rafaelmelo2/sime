@@ -1,5 +1,6 @@
 import type { Harness, ProviderChoice } from "../harness/types.ts";
 
+import { runAgents, runPermissions } from "./agent-commands.ts";
 import { runCompact, runContext, runMemory } from "./context-commands.ts";
 
 /** `silent`: o comando já avisou por evento e não há resposta a mostrar. */
@@ -10,8 +11,6 @@ export type CommandResult =
 
 const DEFERRED_PHASES: Readonly<Record<string, number>> = {
   "/workspace": 2,
-  "/agents": 3,
-  "/permissions": 3,
 };
 
 const MODEL_CHOICES: Readonly<Record<string, ProviderChoice>> = { local: "local", opus: "remote" };
@@ -25,11 +24,13 @@ const HELP_TEXT = [
   "  /model     /model local ou /model opus",
   "  /context   índice do projeto e trechos da última mensagem; /context reindex",
   "  /memory    lista; add <texto>, confirm <id>, edit <id> <texto>, forget <id>",
+  "  /agents    agentes disponíveis, com modelo, validação, ferramentas e origem",
+  "  /permissions  ferramentas e decisão; allow|ask|deny <ferramenta>; reset [ferramenta]",
   "  /compact   encolhe saídas antigas de ferramenta do histórico",
   "  /doctor    diagnóstico (rode `sime doctor` no terminal)",
   "  /setup     reconfigurar (rode `sime setup` no terminal)",
   "  /exit      encerrar",
-  "Em breve: /workspace, /agents, /permissions",
+  "Em breve: /workspace",
 ].join("\n");
 
 function reply(text: string): CommandResult {
@@ -61,6 +62,10 @@ export function executeCommand(line: string, harness: Harness): CommandResult {
       return runContext(harness, args);
     case "/memory":
       return runMemory(harness, args);
+    case "/agents":
+      return runAgents(harness);
+    case "/permissions":
+      return runPermissions(harness, args);
     case "/compact":
       return runCompact(harness);
     case "/doctor":

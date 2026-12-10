@@ -1,15 +1,26 @@
+import type { AgentDefinition } from "../../src/agents/types.ts";
 import { createEventBus } from "../../src/events/bus.ts";
-import type { Harness, HarnessStatus } from "../../src/harness/types.ts";
+import type { Harness, HarnessStatus, PermissionEntry } from "../../src/harness/types.ts";
+import type { PermissionDecision } from "../../src/permissions/policy.ts";
 
 export type FakeHarness = Harness & {
   calls: string[];
   setBusy: (isBusy: boolean) => void;
+  agents: AgentDefinition[];
+  agentWarnings: string[];
+  permissions: PermissionEntry[];
 };
 
 export function createFakeHarness(): FakeHarness {
   const bus = createEventBus();
   const calls: string[] = [];
   let isBusy = false;
+  const agents: AgentDefinition[] = [];
+  const agentWarnings: string[] = [];
+  const permissions: PermissionEntry[] = [
+    { tool: "read_file", risk: "read", decision: "allow", isDefault: true },
+    { tool: "write_file", risk: "write", decision: "ask", isDefault: true },
+  ];
   const status = (): HarnessStatus => ({
     sessionId: "sess-1",
     workspace: "/ws",
@@ -20,6 +31,9 @@ export function createFakeHarness(): FakeHarness {
   return {
     bus,
     calls,
+    agents,
+    agentWarnings,
+    permissions,
     setBusy: (value) => {
       isBusy = value;
     },
@@ -28,7 +42,12 @@ export function createFakeHarness(): FakeHarness {
       bus.emit({ type: "user.message", text });
     },
     cancelTurn: () => calls.push("cancel"),
-    resolveApproval: (id, approved) => calls.push(`approval:${id}:${approved}`),
+    resolveApproval: (id, decision) => calls.push(`approval:${id}:${decision}`),
+    toolContextBase: () => ({
+      workspaceRoot: "/tmp/ws",
+      readRoots: [],
+      requestApproval: async () => false,
+    }),
     newSession: () => calls.push("new"),
     resumeSession: (id) => calls.push(`resume:${id}`),
     listSessions: () => [],
@@ -45,6 +64,16 @@ export function createFakeHarness(): FakeHarness {
     editMemory: () => null,
     forgetMemory: () => false,
     compactHistory: () => calls.push("compact"),
+    listAgents: () => agents,
+    getAgentWarnings: () => agentWarnings,
+    getPermissions: () => permissions,
+    setPermission: (tool: string, decision: PermissionDecision) => {
+      calls.push(`permission:${tool}:${decision}`);
+      const index = permissions.findIndex((entry) => entry.tool === tool);
+      const entry = permissions[index];
+      if (entry) permissions[index] = { ...entry, decision, isDefault: false };
+    },
+    resetPermissions: (tool) => calls.push(`reset:${tool ?? "*"}`),
     shutdown: async () => {
       calls.push("shutdown");
     },

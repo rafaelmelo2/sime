@@ -1,11 +1,13 @@
 import { z } from "zod";
+import { defaultDecision } from "../permissions/policy.ts";
 import type { ToolSpec } from "../providers/types.ts";
-import type { ToolContext, ToolDefinition, ToolOutcome, ToolRegistry } from "./types.ts";
+import type { ToolContext, ToolDefinition, ToolOutcome, ToolRegistry, ToolRisk } from "./types.ts";
 
 /** Ferramenta com o tipo de entrada apagado: validação e execução ficam dentro do closure. */
 export type RegisteredTool = Readonly<{
   name: string;
   spec: ToolSpec;
+  risk: ToolRisk;
   invoke: (rawInput: unknown, context: ToolContext) => Promise<ToolOutcome>;
 }>;
 
@@ -16,18 +18,30 @@ function formatValidationError(name: string, error: z.ZodError): string {
   return `Entrada inválida para ${name}: ${issues.join("; ")}.`;
 }
 
+/** Prefixo da recusa do usuário; o validador de checks o reconhece para não chamar de falha de teste. */
+export const USER_DENIED_OUTPUT_PREFIX = "O usuário negou";
+
+export const DENIED_BY_POLICY_OUTPUT =
+  "Ferramenta bloqueada pela política de permissões deste workspace (/permissions).";
+
 async function runWithPolicy<Input>(
   definition: ToolDefinition<Input>,
   input: Input,
   context: ToolContext,
 ): Promise<ToolOutcome> {
-  // Aprovação só para o que muda o mundo do usuário. `internal` grava apenas nos bancos do
-  // sime, e o usuário revisa e confirma o resultado por /memory.
-  if (definition.risk === "write" || definition.risk === "execute") {
+  const decide = context.permissionFor ?? ((_tool, risk) => defaultDecision(risk));
+  const decision = decide(definition.name, definition.risk);
+  if (decision === "deny") return { ok: false, output: DENIED_BY_POLICY_OUTPUT };
+  // `ask` só para o que muda o mundo do usuário (padrão de write e execute). `internal` grava
+  // apenas nos bancos do sime, e o usuário revisa e confirma o resultado por /memory.
+  if (decision === "ask") {
     const summary = definition.describeCall(input, context);
     const approved = await context.requestApproval({ tool: definition.name, summary });
     if (!approved)
-      return { ok: false, output: `O usuário negou a execução de ${definition.name}.` };
+      return {
+        ok: false,
+        output: `${USER_DENIED_OUTPUT_PREFIX} a execução de ${definition.name}.`,
+      };
   }
   return definition.run(input, context);
 }
@@ -39,6 +53,7 @@ export function defineTool<Input>(definition: ToolDefinition<Input>): Registered
   return {
     name: definition.name,
     spec: { name: definition.name, description: definition.description, inputSchema },
+    risk: definition.risk,
     invoke: async (rawInput, context) => {
       const parsed = definition.inputSchema.safeParse(rawInput);
       if (!parsed.success)
@@ -57,6 +72,7 @@ export function createToolRegistry(tools: readonly RegisteredTool[]): ToolRegist
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   return {
     specs: () => tools.map((tool) => tool.spec),
+    risks: () => tools.map((tool) => ({ tool: tool.name, risk: tool.risk })),
     execute: async (name, rawInput, context) => {
       const tool = byName.get(name);
       if (!tool) {

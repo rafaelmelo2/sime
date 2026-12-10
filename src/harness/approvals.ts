@@ -1,19 +1,27 @@
 import type { EventBus } from "../events/bus.ts";
 import type { ApprovalRequest } from "../tools/types.ts";
 
+/** `always` aprova e grava allow para a ferramenta neste workspace. */
+export type ApprovalDecision = "once" | "always" | "deny";
+
 export type ApprovalBroker = Readonly<{
   request: (request: ApprovalRequest) => Promise<boolean>;
-  resolve: (approvalId: string, approved: boolean) => void;
+  resolve: (approvalId: string, decision: ApprovalDecision) => void;
   denyAll: () => void;
 }>;
 
-/** Aprovações pendentes: cada pedido espera a interface chamar `resolve`. */
-export function createApprovalBroker(bus: EventBus): ApprovalBroker {
-  const pending = new Map<string, (approved: boolean) => void>();
+type PendingApproval = Readonly<{ tool: string; settle: (approved: boolean) => void }>;
 
-  function resolve(approvalId: string, approved: boolean): void {
-    const settle = pending.get(approvalId);
-    if (!settle) {
+/** Aprovações pendentes: cada pedido espera a interface chamar `resolve`. */
+export function createApprovalBroker(
+  bus: EventBus,
+  onAlways: (tool: string) => void = () => {},
+): ApprovalBroker {
+  const pending = new Map<string, PendingApproval>();
+
+  function resolve(approvalId: string, decision: ApprovalDecision): void {
+    const entry = pending.get(approvalId);
+    if (!entry) {
       bus.emit({
         type: "status",
         message: `Aprovação desconhecida ou já resolvida: ${approvalId}.`,
@@ -21,25 +29,29 @@ export function createApprovalBroker(bus: EventBus): ApprovalBroker {
       return;
     }
     pending.delete(approvalId);
+    const approved = decision !== "deny";
+    if (decision === "always") onAlways(entry.tool);
     bus.emit({ type: "approval.resolved", approvalId, approved });
-    settle(approved);
+    entry.settle(approved);
   }
 
   function request(approval: ApprovalRequest): Promise<boolean> {
     const approvalId = crypto.randomUUID();
     // Registra antes de emitir: quem escuta pode resolver na hora, dentro do próprio emit.
-    const decision = new Promise<boolean>((settle) => pending.set(approvalId, settle));
+    const outcome = new Promise<boolean>((settle) =>
+      pending.set(approvalId, { tool: approval.tool, settle }),
+    );
     bus.emit({
       type: "approval.requested",
       approvalId,
       tool: approval.tool,
       summary: approval.summary,
     });
-    return decision;
+    return outcome;
   }
 
   function denyAll(): void {
-    for (const approvalId of [...pending.keys()]) resolve(approvalId, false);
+    for (const approvalId of [...pending.keys()]) resolve(approvalId, "deny");
   }
 
   return { request, resolve, denyAll };

@@ -33,11 +33,15 @@ export type SessionToolRegistryOptions = Readonly<{
 }>;
 
 /** Ferramentas padrão mais as de contexto e memória, quando o motor e o banco existem. */
-export function createSessionToolRegistry(options: SessionToolRegistryOptions): ToolRegistry {
+export function createSessionTools(options: SessionToolRegistryOptions): RegisteredTool[] {
   const { engine, memory, workspace, getSessionId, onMemoryChanged } = options;
-  return createToolRegistry([
+  return [
     ...DEFAULT_TOOLS,
     ...(engine ? createContextTools(engine) : []),
     ...(memory ? createMemoryTools({ memory, workspace, getSessionId, onMemoryChanged }) : []),
-  ]);
+  ];
+}
+
+export function createSessionToolRegistry(options: SessionToolRegistryOptions): ToolRegistry {
+  return createToolRegistry(createSessionTools(options));
 }

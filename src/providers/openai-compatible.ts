@@ -133,6 +133,10 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
       stream: true,
       stream_options: { include_usage: true },
       max_tokens: request.maxOutputTokens,
+      response_format: request.responseFormat && {
+        type: "json_schema",
+        json_schema: { ...request.responseFormat, strict: true },
+      },
       chat_template_kwargs: { enable_thinking: options.thinking === "on" },
       ...options.sampling,
     };

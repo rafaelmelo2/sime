@@ -1,11 +1,20 @@
 import type { IndexProgress } from "../context/engine-types.ts";
 import type { SimeEvent } from "../events/types.ts";
+import {
+  createPlanView,
+  formatAgentCompleted,
+  formatAgentStarted,
+  formatPlan,
+  formatValidation,
+  isPlanFinished,
+  type PlanView,
+} from "./agent-format.ts";
 import { OUTPUT_MAX_LENGTH, summarizeToolInput, truncate } from "./tool-format.ts";
 
 export type ScreenItem =
   | Readonly<{
       id: number;
-      kind: "header" | "user" | "assistant" | "notice" | "error";
+      kind: "header" | "user" | "assistant" | "notice" | "error" | "agent" | "plan";
       text: string;
     }>
   | Readonly<{
@@ -15,9 +24,16 @@ export type ScreenItem =
       summary: string;
       ok: boolean;
       output: string | null;
+      /** Chamada de subagente: aparece recuada sob a linha do agente. */
+      isNested: boolean;
     }>;
 
-export type PendingTool = Readonly<{ callId: string; tool: string; summary: string }>;
+export type PendingTool = Readonly<{
+  callId: string;
+  tool: string;
+  summary: string;
+  isNested: boolean;
+}>;
 export type PendingApproval = Readonly<{ approvalId: string; tool: string; summary: string }>;
 
 export type ScreenState = Readonly<{
@@ -27,6 +43,8 @@ export type ScreenState = Readonly<{
   streaming: string;
   pendingTools: readonly PendingTool[];
   approval: PendingApproval | null;
+  /** Plano em andamento; vira uma linha do histórico quando todas as tarefas terminam. */
+  plan: PlanView | null;
   expandOutput: boolean;
   /** Progresso da indexação; nulo quando ociosa. */
   indexProgress: IndexProgress | null;
@@ -46,13 +64,14 @@ export function createScreenState(): ScreenState {
     streaming: "",
     pendingTools: [],
     approval: null,
+    plan: null,
     expandOutput: false,
     indexProgress: null,
     nextId: 1,
   };
 }
 
-type TextKind = "header" | "user" | "assistant" | "notice" | "error";
+type TextKind = "header" | "user" | "assistant" | "notice" | "error" | "agent" | "plan";
 
 function addText(state: ScreenState, kind: TextKind, text: string): ScreenState {
   const item: ScreenItem = { id: state.nextId, kind, text };
@@ -93,9 +112,9 @@ function reduceEvent(state: ScreenState, event: SimeEvent): ScreenState {
     case "index.progress":
       return { ...state, indexProgress: event.phase === "done" ? null : event };
     case "turn.cancelled":
-      return addText({ ...state, streaming: "" }, "notice", "Turno cancelado.");
+      return addText(flushPlan({ ...state, streaming: "" }), "notice", "Turno cancelado.");
     case "turn.failed":
-      return addText({ ...state, streaming: "" }, "error", `Falha: ${event.message}`);
+      return addText(flushPlan({ ...state, streaming: "" }), "error", `Falha: ${event.message}`);
     default:
       return reduceToolOrApproval(state, event);
   }
@@ -108,6 +127,7 @@ function reduceToolOrApproval(state: ScreenState, event: SimeEvent): ScreenState
         callId: event.callId,
         tool: event.tool,
         summary: summarizeToolInput(event.input),
+        isNested: event.agentRunId !== undefined,
       };
       return { ...state, pendingTools: [...state.pendingTools, pending] };
     }
@@ -117,6 +137,47 @@ function reduceToolOrApproval(state: ScreenState, event: SimeEvent): ScreenState
       return { ...state, approval: event };
     case "approval.resolved":
       return { ...state, approval: null };
+    default:
+      return reduceAgentEvent(state, event);
+  }
+}
+
+function flushPlan(state: ScreenState): ScreenState {
+  if (!state.plan) return state;
+  return addText({ ...state, plan: null }, "plan", formatPlan(state.plan));
+}
+
+function updateTask(
+  state: ScreenState,
+  taskId: string,
+  status: "running" | "completed" | "failed" | "skipped",
+): ScreenState {
+  if (!state.plan) return state;
+  const tasks = state.plan.tasks.map((task) => (task.id === taskId ? { ...task, status } : task));
+  const next = { ...state, plan: { ...state.plan, tasks } };
+  return isPlanFinished(next.plan) ? flushPlan(next) : next;
+}
+
+function reduceAgentEvent(state: ScreenState, event: SimeEvent): ScreenState {
+  switch (event.type) {
+    case "agent.started":
+      return addText(state, "agent", formatAgentStarted(event.agentId, event.task));
+    case "agent.completed":
+      return addText(state, "agent", formatAgentCompleted(event.agentId, event.ok, event.summary));
+    case "plan.created":
+      return {
+        ...flushPlan(state),
+        plan: createPlanView(event.planId, event.summary, event.tasks),
+      };
+    case "task.created":
+      return updateTask(state, event.taskId, "running");
+    case "task.completed":
+      return updateTask(state, event.taskId, "completed");
+    case "task.failed":
+      // Tarefa pulada por dependência quebrada nunca chegou a rodar: 0 tentativas.
+      return updateTask(state, event.taskId, event.attempts === 0 ? "skipped" : "failed");
+    case "validation.completed":
+      return addText(state, "agent", formatValidation(event));
     default:
       return state;
   }
@@ -135,6 +196,7 @@ function completeTool(
     ok: event.ok,
     // A saída é fixada na conclusão: itens do <Static> não re-renderizam ao alternar Ctrl+O.
     output: state.expandOutput ? truncate(event.output, OUTPUT_MAX_LENGTH) : null,
+    isNested: event.agentRunId !== undefined,
   };
   return {
     ...state,

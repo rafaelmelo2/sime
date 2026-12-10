@@ -50,3 +50,33 @@ test("chamada sem resultado ganha resultado de erro", () => {
     isError: true,
   });
 });
+
+test("chamadas de subagente (agentRunId) ficam fora da conversa do orquestrador", () => {
+  const messages = rebuildMessages(
+    stored([
+      { type: "user.message", text: "oi" },
+      { type: "assistant.message", text: "delegando", providerId: "p" },
+      { type: "tool.called", callId: "d1", tool: "delegate", input: {} },
+      { type: "tool.called", callId: "s1", tool: "read_file", input: {}, agentRunId: "r1" },
+      {
+        type: "tool.completed",
+        callId: "s1",
+        tool: "read_file",
+        ok: true,
+        output: "x",
+        agentRunId: "r1",
+      },
+      { type: "tool.called", callId: "s2", tool: "read_file", input: {}, agentRunId: "r1" },
+      { type: "tool.completed", callId: "d1", tool: "delegate", ok: true, output: "ok" },
+    ]),
+  );
+  expect(messages).toEqual([
+    { role: "user", content: "oi" },
+    {
+      role: "assistant",
+      content: "delegando",
+      toolCalls: [{ id: "d1", name: "delegate", input: {} }],
+    },
+    { role: "tool", toolCallId: "d1", toolName: "delegate", content: "ok", isError: false },
+  ]);
+});

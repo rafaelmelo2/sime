@@ -41,12 +41,14 @@ O `sime` sobe o modelo local sozinho e abre o chat. Dentro do chat:
 | `/status` | Sessão, workspace e modelo |
 | `/context` | Estado do índice e trechos entregues na última mensagem; `/context reindex` reindexa |
 | `/memory` | Lista memórias; `add`, `confirm`, `edit`, `forget` |
+| `/agents` | Agentes disponíveis: modelo, validação, ferramentas e origem (embutido ou usuário), com avisos de arquivos ignorados |
+| `/permissions` | Ferramentas, risco e decisão neste workspace; `allow\|ask\|deny <ferramenta>` e `reset [ferramenta]` |
 | `/compact` | Encolhe o histórico (saídas antigas de ferramenta) |
 | `/exit` | Sai |
 
 `Esc` cancela a resposta em andamento. `Ctrl+O` mostra a saída completa das ferramentas.
 
-Leitura de arquivos dentro do diretório atual é livre. Escrever arquivo ou rodar comando sempre pede sua aprovação.
+Leitura de arquivos dentro do diretório atual é livre. Escrever arquivo ou rodar comando pede sua aprovação: `s` aprova uma vez, `a` aprova sempre essa ferramenta neste workspace e `n` nega. As regras ficam em `~/.sime/config/permissions.json`, fora do alcance do modelo, e `/permissions` as altera. Escrita fora do workspace e `.env` seguem bloqueados mesmo com `allow`.
 
 Ao abrir, o sime indexa o diretório (código, Markdown e PDF) em segundo plano e mantém o índice atualizado. Cada mensagem recebe os trechos mais relevantes, com `caminho:linha`. O modelo também pode buscar por texto, símbolo e chamadas.
 

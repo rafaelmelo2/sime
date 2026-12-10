@@ -23,10 +23,14 @@ export type ProviderStreamEvent =
 
 export type TokenUsage = Readonly<{ inputTokens: number; outputTokens: number }>;
 
+/** Saída estruturada: o servidor local converte o JSON Schema em gramática; Anthropic ignora. */
+export type ResponseFormat = Readonly<{ name: string; schema: Readonly<Record<string, unknown>> }>;
+
 export type ChatRequest = Readonly<{
   messages: readonly ChatMessage[];
   tools: readonly ToolSpec[];
   maxOutputTokens: number;
+  responseFormat?: ResponseFormat;
   signal: AbortSignal;
 }>;
 

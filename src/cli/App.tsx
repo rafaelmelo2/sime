@@ -1,14 +1,20 @@
 import { Box, Static, Text, useApp, useInput } from "ink";
 import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
+import type { ApprovalDecision } from "../harness/approvals.ts";
 import type { Harness, HarnessStatus } from "../harness/types.ts";
+import { formatPlan } from "./agent-format.ts";
 import { executeCommand, isCommand } from "./commands.ts";
 import { HistoryItem, PendingToolLine } from "./history-item.tsx";
 import { InputLine } from "./input-line.tsx";
 import { createScreenState, formatIndexProgress, reduceScreen } from "./screen-state.ts";
 import { Spinner } from "./spinner.tsx";
 
-const APPROVE_KEYS: ReadonlySet<string> = new Set(["s", "y"]);
-const DENY_KEYS: ReadonlySet<string> = new Set(["n"]);
+const APPROVAL_KEYS: Readonly<Record<string, ApprovalDecision>> = {
+  s: "once",
+  y: "once",
+  a: "always",
+  n: "deny",
+};
 
 function formatHeader(status: HarnessStatus): string {
   return `sime  ${status.workspace}  ${status.modelId}`;
@@ -70,9 +76,8 @@ export function App({ harness }: { harness: Harness }): ReactNode {
   }
 
   function answerApproval(approvalId: string, input: string): void {
-    const key = input.toLowerCase();
-    if (APPROVE_KEYS.has(key)) harness.resolveApproval(approvalId, true);
-    else if (DENY_KEYS.has(key)) harness.resolveApproval(approvalId, false);
+    const decision = APPROVAL_KEYS[input.toLowerCase()];
+    if (decision) harness.resolveApproval(approvalId, decision);
   }
 
   return (
@@ -83,6 +88,7 @@ export function App({ harness }: { harness: Harness }): ReactNode {
       {screen.pendingTools.map((pending) => (
         <PendingToolLine key={pending.callId} pending={pending} />
       ))}
+      {screen.plan && <Text color="cyan">{formatPlan(screen.plan)}</Text>}
       {screen.streaming !== "" && <Text>{screen.streaming}</Text>}
       {screen.approval && (
         <ApprovalPrompt tool={screen.approval.tool} summary={screen.approval.summary} />
@@ -103,7 +109,7 @@ function ApprovalPrompt({ tool, summary }: { tool: string; summary: string }): R
     <Box flexDirection="column" borderStyle="round" borderColor="yellow" paddingX={1}>
       <Text color="yellow">{`Aprovar ${tool}?`}</Text>
       <Text>{summary}</Text>
-      <Text dimColor>s = sim · n = não</Text>
+      <Text dimColor>s = sim, uma vez · a = sempre neste workspace · n = não</Text>
     </Box>
   );
 }

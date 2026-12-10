@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { PermissionDecision } from "../permissions/policy.ts";
 import type { ToolSpec } from "../providers/types.ts";
 
 /**
@@ -16,6 +17,8 @@ export type ToolContext = Readonly<{
   readRoots: readonly string[];
   signal: AbortSignal;
   requestApproval: (request: ApprovalRequest) => Promise<boolean>;
+  /** Decisão da política do workspace; sem ela vale o padrão do risco. */
+  permissionFor?: (tool: string, risk: ToolRisk) => PermissionDecision;
 }>;
 
 export type ToolOutcome = Readonly<{ ok: boolean; output: string }>;
@@ -32,5 +35,7 @@ export type ToolDefinition<Input> = Readonly<{
 
 export type ToolRegistry = Readonly<{
   specs: () => readonly ToolSpec[];
+  /** Risco declarado de cada ferramenta, separado de `specs` porque o spec vai ao provedor. */
+  risks: () => readonly Readonly<{ tool: string; risk: ToolRisk }>[];
   execute: (name: string, rawInput: unknown, context: ToolContext) => Promise<ToolOutcome>;
 }>;

@@ -1,3 +1,4 @@
+import type { SimeEvent } from "../events/types.ts";
 import type { ChatMessage, ToolCall } from "../providers/types.ts";
 import type { StoredEvent } from "./types.ts";
 
@@ -44,9 +45,19 @@ function applyEvent(state: ReplayState, { event }: StoredEvent): void {
   } else if (event.type === "assistant.message") {
     state.messages.push({ role: "assistant", content: event.text, toolCalls: [] });
     state.step = { index: state.messages.length - 1, calls: [] };
-  } else if (event.type === "tool.called") {
+  } else if (event.type === "tool.called" || event.type === "tool.completed") {
+    // Chamadas de subagente (agentRunId) não fazem parte da conversa do orquestrador.
+    if (event.agentRunId === undefined) applyToolEvent(state, event);
+  }
+}
+
+function applyToolEvent(
+  state: ReplayState,
+  event: Extract<SimeEvent, { type: "tool.called" | "tool.completed" }>,
+): void {
+  if (event.type === "tool.called") {
     appendCall(state, { id: event.callId, name: event.tool, input: event.input });
-  } else if (event.type === "tool.completed") {
+  } else {
     state.unanswered.delete(event.callId);
     state.messages.push({
       role: "tool",

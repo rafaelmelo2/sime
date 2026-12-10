@@ -69,9 +69,41 @@ describe("executeCommand", () => {
     expect(text).toContain("modelo-x");
   });
 
+  test("/agents lista agentes, origem e avisos", () => {
+    const harness = createFakeHarness();
+    expect(replyText("/agents", harness)).toContain("Nenhum agente");
+    harness.agents.push({
+      id: "explorer",
+      name: "Explorador",
+      description: "d",
+      tools: ["read_file", "search_text"],
+      model: "local",
+      maxSteps: 10,
+      validation: "none",
+      escalation: "never",
+      systemPrompt: "p",
+      source: "builtin",
+    });
+    harness.agentWarnings.push("meu.md ignorado: id inválido");
+    const text = replyText("/agents", harness);
+    expect(text).toContain("explorer");
+    expect(text).toContain("embutido");
+    expect(text).toContain("read_file, search_text");
+    expect(text).toContain("aviso: meu.md ignorado");
+  });
+
+  test("/permissions lista com padrão, altera e reseta", () => {
+    const harness = createFakeHarness();
+    expect(replyText("/permissions", harness)).toContain("write_file  write  ask (padrão)");
+    expect(replyText("/permissions allow write_file", harness)).toContain("write_file: allow");
+    expect(replyText("/permissions", harness)).toContain("write_file  write  allow");
+    expect(replyText("/permissions reset", harness)).toContain("padrão");
+    expect(harness.calls).toEqual(["permission:write_file:allow", "reset:*"]);
+    expect(replyText("/permissions talvez x", harness)).toContain("Uso:");
+  });
+
   test("comandos futuros, doctor, setup e desconhecido", () => {
     const harness = createFakeHarness();
-    expect(replyText("/agents", harness)).toBe("Disponível a partir da Fase 3.");
     expect(replyText("/workspace", harness)).toBe("Disponível a partir da Fase 2.");
     expect(replyText("/doctor", harness)).toContain("sime doctor");
     expect(replyText("/setup", harness)).toContain("sime setup");

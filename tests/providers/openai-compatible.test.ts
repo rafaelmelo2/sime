@@ -108,3 +108,15 @@ test("abort encerra com done cancelled", async () => {
   const events = await collect(provider.streamChat(request(controller.signal)));
   expect(events.at(-1)).toMatchObject({ kind: "done", stopReason: "cancelled" });
 });
+
+test("responseFormat vira response_format json_schema estrito", async () => {
+  mode = "tools";
+  const schema = { type: "object", properties: { ok: { type: "boolean" } } };
+  await collect(provider.streamChat({ ...request(), responseFormat: { name: "verdict", schema } }));
+  expect(received.response_format).toEqual({
+    type: "json_schema",
+    json_schema: { name: "verdict", schema, strict: true },
+  });
+  await collect(provider.streamChat(request()));
+  expect(received.response_format).toBeUndefined();
+});

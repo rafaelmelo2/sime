@@ -10,6 +10,10 @@ export type SimePaths = Readonly<{
   configFile: string;
   credentialsFile: string;
   setupStateFile: string;
+  /** Regras de permissão por workspace; fica em config, fora do alcance das ferramentas. */
+  permissionsFile: string;
+  /** Agentes do usuário (`*.md`), que sobrescrevem os embutidos pelo id. */
+  agents: string;
   models: string;
   runtime: string;
   sessions: string;
@@ -35,6 +39,8 @@ export function resolveSimePaths(env: Record<string, string | undefined> = proce
     configFile: join(config, "config.json"),
     credentialsFile: join(config, "credentials.json"),
     setupStateFile: join(config, "setup-state.json"),
+    permissionsFile: join(config, "permissions.json"),
+    agents: join(root, "agents"),
     models: join(root, "models"),
     runtime: join(root, "runtime"),
     sessions,

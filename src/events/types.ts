@@ -1,3 +1,4 @@
+import type { PlannedTask, ValidationVerdict } from "../agents/types.ts";
 import type { ContextReference, IndexProgress } from "../context/engine-types.ts";
 
 /**
@@ -14,8 +15,19 @@ export type SimeEvent =
   | { type: "model.unloaded"; modelId: string }
   | { type: "assistant.delta"; text: string }
   | { type: "assistant.message"; text: string; providerId: string }
-  | { type: "tool.called"; callId: string; tool: string; input: unknown }
-  | { type: "tool.completed"; callId: string; tool: string; ok: boolean; output: string }
+  /**
+   * `agentRunId` presente = chamada feita por um subagente. O replay da conversa
+   * principal ignora essas chamadas: elas não fazem parte do histórico do orquestrador.
+   */
+  | { type: "tool.called"; callId: string; tool: string; input: unknown; agentRunId?: string }
+  | {
+      type: "tool.completed";
+      callId: string;
+      tool: string;
+      ok: boolean;
+      output: string;
+      agentRunId?: string;
+    }
   | { type: "approval.requested"; approvalId: string; tool: string; summary: string }
   | { type: "approval.resolved"; approvalId: string; approved: boolean }
   | { type: "turn.cancelled" }
@@ -30,7 +42,27 @@ export type SimeEvent =
       warnings: readonly string[];
     }
   | { type: "memory.updated"; action: MemoryAction; id: number }
-  | { type: "index.progress"; phase: IndexProgress["phase"]; processed: number; total: number };
+  | { type: "index.progress"; phase: IndexProgress["phase"]; processed: number; total: number }
+  | {
+      type: "agent.started";
+      runId: string;
+      agentId: string;
+      task: string;
+      depth: number;
+      providerId: string;
+    }
+  | { type: "agent.completed"; runId: string; agentId: string; ok: boolean; summary: string }
+  | { type: "plan.created"; planId: string; summary: string; tasks: readonly PlannedTask[] }
+  | { type: "task.created"; planId: string; taskId: string; agentId: string; goal: string }
+  | { type: "task.completed"; planId: string; taskId: string; attempts: number; summary: string }
+  | { type: "task.failed"; planId: string; taskId: string; attempts: number; reason: string }
+  | {
+      type: "validation.completed";
+      runId: string;
+      kind: ValidationVerdict["kind"];
+      passed: boolean;
+      details: string;
+    };
 
 export type MemoryAction = "added" | "updated" | "removed";
 
@@ -55,4 +87,11 @@ export const PERSISTED_EVENT_TYPES: ReadonlySet<SimeEventType> = new Set([
   "turn.failed",
   "context.retrieved",
   "memory.updated",
+  "agent.started",
+  "agent.completed",
+  "plan.created",
+  "task.created",
+  "task.completed",
+  "task.failed",
+  "validation.completed",
 ]);

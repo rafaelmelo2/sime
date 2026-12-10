@@ -703,6 +703,8 @@ Concluída em 10/12/2026 (ver `docs/decisions/0003-context-engine-fase-2.md`).
 
 ### Fase 3 — Multiagent
 
+Concluída em 10/12/2026 (ver `docs/decisions/0004-multiagente-fase-3.md`).
+
 - Agent Engine.
 - Catálogo de agentes.
 - Delegação.

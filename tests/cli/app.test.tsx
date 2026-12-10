@@ -36,7 +36,36 @@ describe("App", () => {
     expect(app.lastFrame()).toContain("rm tmp");
     app.stdin.write("s");
     await settle();
-    expect(harness.calls).toContain("approval:ap1:true");
+    expect(harness.calls).toContain("approval:ap1:once");
+    app.unmount();
+  });
+
+  test("aprovação com a grava sempre, n nega, e o prompt mostra as três opções", async () => {
+    const harness = createFakeHarness();
+    const app = render(<App harness={harness} />);
+    await settle();
+    harness.bus.emit({
+      type: "approval.requested",
+      approvalId: "ap2",
+      tool: "bash",
+      summary: "ls",
+    });
+    await settle();
+    expect(app.lastFrame()).toContain("a = sempre neste workspace");
+    app.stdin.write("a");
+    await settle();
+    expect(harness.calls).toContain("approval:ap2:always");
+    harness.bus.emit({ type: "approval.resolved", approvalId: "ap2", approved: true });
+    harness.bus.emit({
+      type: "approval.requested",
+      approvalId: "ap3",
+      tool: "bash",
+      summary: "ls",
+    });
+    await settle();
+    app.stdin.write("n");
+    await settle();
+    expect(harness.calls).toContain("approval:ap3:deny");
     app.unmount();
   });
 

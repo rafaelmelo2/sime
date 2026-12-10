@@ -1,16 +1,19 @@
+import type { AgentCatalog } from "../agents/types.ts";
 import type { ContextEngine } from "../context/engine-types.ts";
 import { createEventBus } from "../events/bus.ts";
 import { redactSecrets } from "../events/redact.ts";
 import { PERSISTED_EVENT_TYPES, type TranscriptEntry } from "../events/types.ts";
 import type { MemoryStore } from "../memory/types.ts";
+import type { PolicyStore } from "../permissions/policy-store.ts";
 import type { ChatMessage, ModelProvider } from "../providers/types.ts";
 import { rebuildMessages } from "../sessions/replay.ts";
 import type { SessionStore } from "../sessions/types.ts";
-import type { ToolRegistry } from "../tools/types.ts";
+import type { ToolContext, ToolRegistry } from "../tools/types.ts";
 import { runTurn, TurnFailedError } from "./agent-loop.ts";
 import { createApprovalBroker } from "./approvals.ts";
 import { estimateHistoryTokens, omitOldToolOutputs } from "./history-budget.ts";
 import { createMemoryActions } from "./memory-actions.ts";
+import { createPermissionActions } from "./permission-actions.ts";
 import { createContextSession } from "./session-context.ts";
 import type { Harness, ProviderChoice } from "./types.ts";
 
@@ -25,6 +28,8 @@ export type HarnessOptions = Readonly<{
   readRoots: readonly string[];
   context?: ContextEngine;
   memory?: MemoryStore;
+  agents?: AgentCatalog;
+  policy?: PolicyStore;
   /** Janela do modelo local, em tokens; define as frações de visão geral, contexto e histórico. */
   budget?: Readonly<{ contextTokens: number }>;
 }>;
@@ -43,7 +48,13 @@ type Turn = { controller: AbortController; done: Promise<void> };
 
 export function createHarness(options: HarnessOptions): Harness {
   const bus = createEventBus();
-  const approvals = createApprovalBroker(bus);
+  const permissions = createPermissionActions({
+    policy: options.policy,
+    registry: options.registry,
+    workspace: options.workspace,
+    bus,
+  });
+  const approvals = createApprovalBroker(bus, permissions.allow);
   let sessionId = "";
   let history: ChatMessage[] = [];
   let choice: ProviderChoice = "local";
@@ -82,13 +93,18 @@ export function createHarness(options: HarnessOptions): Harness {
       : options.providers.local;
   }
 
-  async function execute(controller: AbortController): Promise<void> {
-    const toolContext = {
+  /** Base compartilhada com os subagentes: a mesma aprovação e a mesma política valem para eles. */
+  function toolContextBase(): Omit<ToolContext, "signal"> {
+    return {
       workspaceRoot: options.workspace,
       readRoots: options.readRoots,
-      signal: controller.signal,
       requestApproval: approvals.request,
+      permissionFor: permissions.permissionFor,
     };
+  }
+
+  async function execute(controller: AbortController): Promise<void> {
+    const toolContext = { ...toolContextBase(), signal: controller.signal };
     try {
       const messages = await contextSession.prepare(history, choice);
       history.push(
@@ -195,6 +211,7 @@ export function createHarness(options: HarnessOptions): Harness {
     sendUserMessage,
     cancelTurn,
     resolveApproval: approvals.resolve,
+    toolContextBase,
     newSession: () => {
       if (!refuseWhileBusy()) startSession();
     },
@@ -217,6 +234,11 @@ export function createHarness(options: HarnessOptions): Harness {
     editMemory: memoryActions.edit,
     forgetMemory: memoryActions.forget,
     compactHistory,
+    listAgents: () => options.agents?.list() ?? [],
+    getAgentWarnings: () => options.agents?.warnings ?? [],
+    getPermissions: permissions.list,
+    setPermission: permissions.set,
+    resetPermissions: permissions.reset,
     shutdown: async () => {
       cancelTurn();
       await turn?.done;
