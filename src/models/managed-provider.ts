@@ -44,5 +44,11 @@ export function createManagedProvider(options: ManagedProviderOptions): ModelPro
     }
   }
 
-  return { id, kind: "local", maxOutputTokens: LOCAL_MAX_OUTPUT_TOKENS, streamChat };
+  return {
+    id,
+    kind: "local",
+    maxOutputTokens: LOCAL_MAX_OUTPUT_TOKENS,
+    contextTokens: manager.contextTokensOf(slot),
+    streamChat,
+  };
 }

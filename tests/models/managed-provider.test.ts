@@ -25,6 +25,7 @@ function fakeManager(acquired: string[], used: { count: number }): ModelManager 
       return { baseUrl: `http://127.0.0.1:${server.port}`, modelId: "m" };
     },
     modelIdOf: () => "Qwen-X",
+    contextTokensOf: () => 16384,
     hasSlot: () => true,
     markUsed: () => {
       used.count++;

@@ -63,5 +63,7 @@ export type ModelProvider = Readonly<{
   kind: "local" | "remote";
   /** Teto de tokens de saída por passo; no remoto o raciocínio conta dentro dele. */
   maxOutputTokens: number;
+  /** Janela do modelo local; com ela o laço ajusta as mensagens a cada passo. Remoto omite. */
+  contextTokens?: number;
   streamChat: (request: ChatRequest) => AsyncIterable<ProviderStreamEvent>;
 }>;

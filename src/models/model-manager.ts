@@ -45,6 +45,7 @@ export type ModelManager = Readonly<{
   acquire: (slot: ModelSlot) => Promise<AcquiredModel>;
   /** Id que o slot terá quando carregado, sem subir nada. */
   modelIdOf: (slot: ModelSlot) => string;
+  contextTokensOf: (slot: ModelSlot) => number;
   hasSlot: (slot: ModelSlot) => boolean;
   /** Marca uso recente: adia a volta do slot forte para o principal. */
   markUsed: () => void;
@@ -164,6 +165,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
       return enqueue(() => switchTo(slot));
     },
     modelIdOf: (slot) => modelIdFromPath(modelFor(slot).file),
+    contextTokensOf: (slot) => modelFor(slot).contextTokens,
     hasSlot: (slot) => slot === "primary" || options.models.strong !== undefined,
     markUsed: () => {
       lastUsedAt = Date.now();

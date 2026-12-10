@@ -10,6 +10,7 @@ import type {
   ToolCall,
 } from "../providers/types.ts";
 import type { ToolContext, ToolOutcome, ToolRegistry } from "../tools/types.ts";
+import { fitStepMessages, messageBudgetFor } from "./turn-budget.ts";
 
 export const MAX_STEPS = 25;
 export const CANCELLED_TOOL_OUTPUT = "Cancelado pelo usuário antes de executar.";
@@ -117,8 +118,14 @@ async function executeCalls(
   return results;
 }
 
+function stepMessages(options: RunTurnOptions, produced: readonly ChatMessage[]): ChatMessage[] {
+  const messages = [...options.messages, ...produced];
+  const budget = messageBudgetFor(options.provider, options.registry.specs());
+  return budget === null ? messages : fitStepMessages(messages, budget);
+}
+
 async function runStep(options: RunTurnOptions, produced: ChatMessage[]): Promise<StepResult> {
-  const step = await streamStep(options, [...options.messages, ...produced]);
+  const step = await streamStep(options, stepMessages(options, produced));
   if (step.stopReason === "cancelled" || options.toolContext.signal.aborted)
     return { ...step, stopReason: "cancelled" };
   // Sempre emitido (mesmo vazio) para marcar o início do passo no log e no replay.
