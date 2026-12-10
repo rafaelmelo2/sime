@@ -1,12 +1,17 @@
+import type { ContextEngine } from "../context/engine-types.ts";
 import { createEventBus } from "../events/bus.ts";
 import { redactSecrets } from "../events/redact.ts";
 import { PERSISTED_EVENT_TYPES, type TranscriptEntry } from "../events/types.ts";
+import type { MemoryStore } from "../memory/types.ts";
 import type { ChatMessage, ModelProvider } from "../providers/types.ts";
 import { rebuildMessages } from "../sessions/replay.ts";
 import type { SessionStore } from "../sessions/types.ts";
 import type { ToolRegistry } from "../tools/types.ts";
 import { runTurn, TurnFailedError } from "./agent-loop.ts";
 import { createApprovalBroker } from "./approvals.ts";
+import { estimateHistoryTokens, omitOldToolOutputs } from "./history-budget.ts";
+import { createMemoryActions } from "./memory-actions.ts";
+import { createContextSession } from "./session-context.ts";
 import type { Harness, ProviderChoice } from "./types.ts";
 
 const SESSION_LIST_LIMIT = 50;
@@ -18,6 +23,10 @@ export type HarnessOptions = Readonly<{
   registry: ToolRegistry;
   systemPrompt: string;
   readRoots: readonly string[];
+  context?: ContextEngine;
+  memory?: MemoryStore;
+  /** Janela do modelo local, em tokens; define as frações de visão geral, contexto e histórico. */
+  budget?: Readonly<{ contextTokens: number }>;
 }>;
 
 function toTranscript(messages: readonly ChatMessage[]): TranscriptEntry[] {
@@ -39,6 +48,21 @@ export function createHarness(options: HarnessOptions): Harness {
   let history: ChatMessage[] = [];
   let choice: ProviderChoice = "local";
   let turn: Turn | null = null;
+  const contextSession = createContextSession({
+    engine: options.context,
+    memory: options.memory,
+    workspace: options.workspace,
+    basePrompt: options.systemPrompt,
+    registry: options.registry,
+    bus,
+    contextTokens: options.budget?.contextTokens,
+  });
+  const memoryActions = createMemoryActions({
+    memory: options.memory,
+    workspace: options.workspace,
+    getSessionId: () => sessionId,
+    bus,
+  });
 
   bus.onAny((event) => {
     if (PERSISTED_EVENT_TYPES.has(event.type))
@@ -48,6 +72,7 @@ export function createHarness(options: HarnessOptions): Harness {
   function startSession(): void {
     sessionId = options.sessionStore.createSession(options.workspace).id;
     history = [];
+    contextSession.reset();
     bus.emit({ type: "session.created", sessionId, workspace: options.workspace });
   }
 
@@ -64,8 +89,8 @@ export function createHarness(options: HarnessOptions): Harness {
       signal: controller.signal,
       requestApproval: approvals.request,
     };
-    const messages: ChatMessage[] = [{ role: "system", content: options.systemPrompt }, ...history];
     try {
+      const messages = await contextSession.prepare(history, choice);
       history.push(
         ...(await runTurn({
           provider: currentProvider(),
@@ -120,6 +145,7 @@ export function createHarness(options: HarnessOptions): Harness {
     }
     sessionId = id;
     history = rebuildMessages(events);
+    contextSession.reset();
     bus.emit({ type: "session.resumed", sessionId, workspace: options.workspace });
     bus.emit({ type: "transcript.replayed", entries: toTranscript(history) });
   }
@@ -135,6 +161,32 @@ export function createHarness(options: HarnessOptions): Harness {
     }
     choice = next;
     bus.emit({ type: "status", message: `Provedor ativo: ${currentProvider().id}.` });
+  }
+
+  async function reindexWorkspace(): Promise<void> {
+    if (!options.context) {
+      bus.emit({ type: "status", message: "O Context Engine não está ativo nesta sessão." });
+      return;
+    }
+    try {
+      const report = await options.context.reindex();
+      const seconds = (report.durationMs / 1000).toFixed(1);
+      bus.emit({
+        type: "status",
+        message: `Indexação concluída em ${seconds}s: ${report.scanned} arquivos verificados, ${report.updated} atualizados, ${report.removed} removidos, ${report.failed.length} com falha.`,
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      bus.emit({ type: "status", message: `Falha ao indexar: ${reason}` });
+    }
+  }
+
+  function compactHistory(): void {
+    if (refuseWhileBusy()) return;
+    const before = estimateHistoryTokens(history);
+    history = omitOldToolOutputs(history);
+    const after = estimateHistoryTokens(history);
+    bus.emit({ type: "status", message: `Histórico compactado: ${before} para ${after} tokens.` });
   }
 
   startSession();
@@ -156,6 +208,15 @@ export function createHarness(options: HarnessOptions): Harness {
       modelId: currentProvider().id,
       isBusy: turn !== null,
     }),
+    getContextStats: () => options.context?.stats() ?? null,
+    getLastContext: () => contextSession.lastReferences(),
+    reindexWorkspace,
+    listMemories: memoryActions.list,
+    addMemory: memoryActions.add,
+    setMemoryStatus: memoryActions.setStatus,
+    editMemory: memoryActions.edit,
+    forgetMemory: memoryActions.forget,
+    compactHistory,
     shutdown: async () => {
       cancelTurn();
       await turn?.done;

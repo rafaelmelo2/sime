@@ -39,17 +39,22 @@ O `sime` sobe o modelo local sozinho e abre o chat. Dentro do chat:
 | `/resume` | Lista e retoma conversas deste diretório |
 | `/model local` ou `/model opus` | Troca entre o modelo local e o Claude Opus |
 | `/status` | Sessão, workspace e modelo |
+| `/context` | Estado do índice e trechos entregues na última mensagem; `/context reindex` reindexa |
+| `/memory` | Lista memórias; `add`, `confirm`, `edit`, `forget` |
+| `/compact` | Encolhe o histórico (saídas antigas de ferramenta) |
 | `/exit` | Sai |
 
 `Esc` cancela a resposta em andamento. `Ctrl+O` mostra a saída completa das ferramentas.
 
 Leitura de arquivos dentro do diretório atual é livre. Escrever arquivo ou rodar comando sempre pede sua aprovação.
 
-`sime doctor` confere a instalação.
+Ao abrir, o sime indexa o diretório (código, Markdown e PDF) em segundo plano e mantém o índice atualizado. Cada mensagem recebe os trechos mais relevantes, com `caminho:linha`. O modelo também pode buscar por texto, símbolo e chamadas.
+
+`sime doctor` confere a instalação. `sime index [pasta]` indexa sem abrir o chat.
 
 ## Dados locais
 
-Tudo fica em `~/.sime` (ou em `$SIME_HOME`): configuração, credencial (permissão 0600), runtime, modelos, sessões e logs.
+Tudo fica em `~/.sime` (ou em `$SIME_HOME`): configuração, credencial (permissão 0600), runtime, modelos, sessões, índices por workspace (`knowledge/`), memória (`memory/`) e logs.
 
 ## Modelos
 
@@ -60,6 +65,8 @@ Escolhidos pelo setup conforme a VRAM, baixados do Hugging Face com SHA-256 conf
 | menos de 3,5 GB | Qwen3.5-4B Q4_K_M na CPU |
 | 3,5 a 8 GB | Qwen3.5-4B Q4_K_M na GPU (16k de contexto, ~3,2 GB medidos) |
 | 8 GB ou mais | Qwen3.5-9B Q4_K_M na GPU |
+
+Embeddings da busca: Qwen3-Embedding-0.6B Q8_0 (639 MB). Roda só na CPU abaixo de 6 GB de VRAM, para não disputar memória com o modelo de chat.
 
 ## Desenvolvimento
 

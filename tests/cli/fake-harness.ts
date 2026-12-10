@@ -34,6 +34,17 @@ export function createFakeHarness(): FakeHarness {
     listSessions: () => [],
     selectProvider: (choice) => calls.push(`provider:${choice}`),
     getStatus: status,
+    getContextStats: () => null,
+    getLastContext: () => null,
+    reindexWorkspace: async () => {
+      calls.push("reindex");
+    },
+    listMemories: () => [],
+    addMemory: () => null,
+    setMemoryStatus: () => null,
+    editMemory: () => null,
+    forgetMemory: () => false,
+    compactHistory: () => calls.push("compact"),
     shutdown: async () => {
       calls.push("shutdown");
     },

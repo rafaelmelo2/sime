@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { selectLocalModel, selectRuntimeVariant } from "../../src/setup/catalog.ts";
+import {
+  selectEmbeddingDevice,
+  selectLocalModel,
+  selectRuntimeVariant,
+} from "../../src/setup/catalog.ts";
 import type { HardwareInfo } from "../../src/setup/hardware.ts";
 
 function hardwareWith(gpus: HardwareInfo["gpus"]): HardwareInfo {
@@ -48,4 +52,10 @@ test("modelo por faixa de VRAM", () => {
 test("override por id e erro para id desconhecido", () => {
   expect(selectLocalModel(hardwareWith([gpu(12288)]), "qwen3.5-4b").id).toBe("qwen3.5-4b");
   expect(() => selectLocalModel(hardwareWith([]), "nao-existe")).toThrow("nao-existe");
+});
+
+test("embedding esconde a GPU abaixo de 6 GB de VRAM para não apertar o modelo de chat", () => {
+  expect(selectEmbeddingDevice(hardwareWith([gpu(4096)]))).toBe("cpu");
+  expect(selectEmbeddingDevice(hardwareWith([]))).toBe("cpu");
+  expect(selectEmbeddingDevice(hardwareWith([gpu(12288)]))).toBe("gpu-assist");
 });

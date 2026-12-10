@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import packageJson from "../package.json" with { type: "json" };
+import { runIndexCommand } from "./app/index-command.ts";
 import { smokeTestLocalModel } from "./app/local-runtime.ts";
 import { startChat } from "./app/start-chat.ts";
 import { resolveSimePaths, type SimePaths } from "./config/paths.ts";
@@ -16,6 +17,7 @@ Uso:
   sime                  abre o chat no diretório atual
   sime setup [--model <id>]  configura hardware, runtime, modelo e chave da Anthropic
   sime doctor           confere a instalação
+  sime index [pasta]    indexa a pasta (padrão: diretório atual) sem abrir o chat
   sime --version        mostra a versão`;
 
 function readModelOption(args: readonly string[]): string | undefined {
@@ -45,6 +47,12 @@ async function doctorCommand(paths: SimePaths): Promise<void> {
   if (checks.some((check) => !check.ok)) process.exitCode = EXIT_FAILURE;
 }
 
+async function indexCommand(paths: SimePaths, workspace: string): Promise<void> {
+  const config = await loadConfig(paths);
+  if (!config) throw new Error("sime ainda não configurado; rode: sime setup");
+  await runIndexCommand(paths, config, workspace);
+}
+
 /** A chave é obrigatória desde a primeira inicialização (decisão do dono): sem ela, roda o setup. */
 async function chatCommand(paths: SimePaths): Promise<void> {
   let config = await loadConfig(paths);
@@ -66,6 +74,7 @@ async function main(args: readonly string[]): Promise<void> {
   if (command === "--help" || command === "-h") return void process.stdout.write(`${USAGE}\n`);
   if (command === "setup") return void (await setupCommand(paths, args.slice(1)));
   if (command === "doctor") return doctorCommand(paths);
+  if (command === "index") return indexCommand(paths, args[1] ?? process.cwd());
   if (command !== undefined) throw new Error(`Comando desconhecido: "${command}".\n\n${USAGE}`);
   return chatCommand(paths);
 }

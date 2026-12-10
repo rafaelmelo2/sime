@@ -9,6 +9,14 @@ import {
   getSymbolChunkId,
   type SymbolLocation,
 } from "./knowledge-graph-queries.ts";
+import {
+  type CentralSymbol,
+  findCentralSymbols,
+  findSymbolByQualifiedName,
+  getFirstChunkText,
+  type IndexedFile,
+  listIndexedFiles,
+} from "./knowledge-overview-queries.ts";
 import { openKnowledgeDatabase } from "./knowledge-schema.ts";
 import type {
   ChunkKind,
@@ -44,7 +52,15 @@ export type KnowledgeStoreOptions = Readonly<{
 export type KnowledgeStore = Readonly<{
   getFileStates: () => Map<string, FileState>;
   replaceFile: (file: DiscoveredFile, hash: string, extracted: ExtractedFile) => void;
+  /** Atualiza só mtime e tamanho: o conteúdo (hash) não mudou, então não há o que reextrair. */
+  touchFile: (path: string, mtimeMs: number, sizeBytes: number) => void;
   removeFiles: (paths: readonly string[]) => void;
+  getMeta: (key: string) => string | undefined;
+  setMeta: (key: string, value: string) => void;
+  listFiles: () => IndexedFile[];
+  findCentralSymbols: (limit: number) => CentralSymbol[];
+  getFirstChunkText: (path: string) => string | undefined;
+  getSymbol: (path: string, qualifiedName: string) => StoredSymbol | undefined;
   searchFts: (query: string, limit: number) => FtsMatch[];
   chunkIdsMissingVectors: (limit: number) => number[];
   getChunkTexts: (ids: readonly number[]) => Map<number, string>;
@@ -238,7 +254,25 @@ export function openKnowledgeStore(options: KnowledgeStoreOptions): KnowledgeSto
       );
     },
     replaceFile: (file, hash, extracted) => replaceFileInTransaction(file, hash, extracted),
+    touchFile(path, mtimeMs, sizeBytes) {
+      database
+        .query("UPDATE files SET mtime_ms = ?, size_bytes = ? WHERE path = ?")
+        .run(mtimeMs, sizeBytes, path);
+    },
     removeFiles: (paths) => removeInTransaction(paths),
+    getMeta(key) {
+      const row = database.query("SELECT value FROM meta WHERE key = ?").get(key) as {
+        value: string;
+      } | null;
+      return row?.value;
+    },
+    setMeta(key, value) {
+      database.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(key, value);
+    },
+    listFiles: () => listIndexedFiles(database),
+    findCentralSymbols: (limit) => findCentralSymbols(database, limit),
+    getFirstChunkText: (path) => getFirstChunkText(database, path),
+    getSymbol: (path, qualifiedName) => findSymbolByQualifiedName(database, path, qualifiedName),
     searchFts(query, limit) {
       const ftsQuery = buildFtsQuery(query);
       if (ftsQuery === "") return [];

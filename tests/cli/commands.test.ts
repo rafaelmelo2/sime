@@ -72,9 +72,103 @@ describe("executeCommand", () => {
   test("comandos futuros, doctor, setup e desconhecido", () => {
     const harness = createFakeHarness();
     expect(replyText("/agents", harness)).toBe("Disponível a partir da Fase 3.");
-    expect(replyText("/context", harness)).toBe("Disponível a partir da Fase 2.");
+    expect(replyText("/workspace", harness)).toBe("Disponível a partir da Fase 2.");
     expect(replyText("/doctor", harness)).toContain("sime doctor");
     expect(replyText("/setup", harness)).toContain("sime setup");
     expect(replyText("/xyz", harness)).toContain("/help");
+  });
+});
+
+describe("comandos da Fase 2", () => {
+  const STATS = {
+    files: { code: 10, markdown: 2 },
+    chunks: 40,
+    symbols: 12,
+    edges: 5,
+    vectors: 0,
+    isIndexing: true,
+    hasVectorSupport: false,
+  };
+  const REFERENCE = {
+    path: "src/a.ts",
+    startLine: 1,
+    endLine: 4,
+    sources: ["fts"],
+    isStale: true,
+  } as const;
+
+  test("/context mostra stats e as referências da última mensagem", () => {
+    const harness = {
+      ...createFakeHarness(),
+      getContextStats: () => STATS,
+      getLastContext: () => [REFERENCE],
+    };
+    const text = replyText("/context", harness);
+    expect(text).toContain("code 10, markdown 2");
+    expect(text).toContain("Trechos: 40");
+    expect(text).toContain("indisponível");
+    expect(text).toContain("Indexando agora: sim");
+    expect(text).toContain("src/a.ts:1-4 [fts] desatualizado");
+  });
+
+  test("/context sem motor avisa e /context reindex dispara a reindexação", () => {
+    const harness = createFakeHarness();
+    expect(replyText("/context", harness)).toContain("não está ativo");
+    expect(replyText("/context reindex", harness)).toContain("Reindexando");
+    expect(harness.calls).toEqual(["reindex"]);
+  });
+
+  test("/compact chama o harness e não mostra resposta", () => {
+    const harness = createFakeHarness();
+    expect(executeCommand("/compact", harness).kind).toBe("silent");
+    expect(harness.calls).toEqual(["compact"]);
+  });
+
+  test("/memory lista, e os subcomandos validam o id", () => {
+    const record = {
+      id: 3,
+      scope: "workspace",
+      workspace: "/ws",
+      kind: "decision",
+      status: "inferred",
+      text: "usar bun",
+      source: null,
+      createdAt: "",
+      updatedAt: "",
+    } as const;
+    const calls: string[] = [];
+    const harness = {
+      ...createFakeHarness(),
+      listMemories: () => [record],
+      setMemoryStatus: (id: number, status: string) => {
+        calls.push(`${id}:${status}`);
+        return record;
+      },
+      editMemory: (id: number, text: string) => {
+        calls.push(`edit:${id}:${text}`);
+        return record;
+      },
+      forgetMemory: (id: number) => {
+        calls.push(`forget:${id}`);
+        return true;
+      },
+      addMemory: (text: string, kind: string) => {
+        calls.push(`add:${kind}:${text}`);
+        return record;
+      },
+    };
+    expect(replyText("/memory", harness)).toContain("#3 workspace/decision/inferred  usar bun");
+    expect(replyText("/memory confirm 3", harness)).toContain("confirmada");
+    expect(replyText("/memory edit 3 novo texto aqui", harness)).toContain("atualizada");
+    expect(replyText("/memory forget 3", harness)).toContain("esquecida");
+    expect(replyText("/memory add sempre bun", harness)).toContain("guardada");
+    expect(calls).toEqual([
+      "3:confirmed",
+      "edit:3:novo texto aqui",
+      "forget:3",
+      "add:note:sempre bun",
+    ]);
+    expect(replyText("/memory forget x", harness)).toContain("Uso");
+    expect(replyText("/memory edit 3", harness)).toContain("Uso");
   });
 });

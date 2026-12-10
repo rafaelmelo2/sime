@@ -1,3 +1,5 @@
+import type { ContextReference, IndexProgress } from "../context/engine-types.ts";
+
 /**
  * Eventos do harness (SPEC §13). A interface só conversa com o harness por eles,
  * o que permite trocar Ink por desktop ou web sem mexer no núcleo (SPEC §4).
@@ -18,7 +20,19 @@ export type SimeEvent =
   | { type: "approval.resolved"; approvalId: string; approved: boolean }
   | { type: "turn.cancelled" }
   | { type: "turn.failed"; message: string }
-  | { type: "status"; message: string };
+  | { type: "status"; message: string }
+  | {
+      type: "context.retrieved";
+      query: string;
+      /** Só as referências: o texto dos trechos não vai para o log. */
+      references: readonly ContextReference[];
+      tokens: number;
+      warnings: readonly string[];
+    }
+  | { type: "memory.updated"; action: MemoryAction; id: number }
+  | { type: "index.progress"; phase: IndexProgress["phase"]; processed: number; total: number };
+
+export type MemoryAction = "added" | "updated" | "removed";
 
 /** Trecho da conversa reexibido na tela ao retomar uma sessão. */
 export type TranscriptEntry = Readonly<{ role: "user" | "assistant"; text: string }>;
@@ -39,4 +53,6 @@ export const PERSISTED_EVENT_TYPES: ReadonlySet<SimeEventType> = new Set([
   "approval.resolved",
   "turn.cancelled",
   "turn.failed",
+  "context.retrieved",
+  "memory.updated",
 ]);

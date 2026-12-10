@@ -4,7 +4,7 @@ import type { Harness, HarnessStatus } from "../harness/types.ts";
 import { executeCommand, isCommand } from "./commands.ts";
 import { HistoryItem, PendingToolLine } from "./history-item.tsx";
 import { InputLine } from "./input-line.tsx";
-import { createScreenState, reduceScreen } from "./screen-state.ts";
+import { createScreenState, formatIndexProgress, reduceScreen } from "./screen-state.ts";
 import { Spinner } from "./spinner.tsx";
 
 const APPROVE_KEYS: ReadonlySet<string> = new Set(["s", "y"]);
@@ -40,7 +40,7 @@ export function App({ harness }: { harness: Harness }): ReactNode {
     if (!isCommand(line)) return void sendMessage(line);
     const result = executeCommand(line, harness);
     if (result.kind === "exit") return void quit();
-    dispatch({ kind: "notice", text: result.text });
+    if (result.kind === "reply") dispatch({ kind: "notice", text: result.text });
     setStatus(harness.getStatus());
   }
 
@@ -87,6 +87,7 @@ export function App({ harness }: { harness: Harness }): ReactNode {
       {screen.approval && (
         <ApprovalPrompt tool={screen.approval.tool} summary={screen.approval.summary} />
       )}
+      {screen.indexProgress && <Text dimColor>{formatIndexProgress(screen.indexProgress)}</Text>}
       {status.isBusy && <Spinner label="Trabalhando... (Esc cancela)" />}
       <InputLine isActive={screen.approval === null} onSubmit={submit} />
       <Text dimColor>

@@ -16,6 +16,10 @@ export type LlamaServerOptions = Readonly<{
   logFile: string;
   /** "embedding" sobe o servidor só para vetores: sem template de chat e sem cache quantizado. */
   role: "chat" | "embedding";
+  /** Threads de CPU (`-t`); ausente deixa o padrão do llama-server. */
+  threads?: number;
+  /** "" esconde todas as GPUs do processo (CUDA_VISIBLE_DEVICES). */
+  cudaVisibleDevices?: string;
 }>;
 
 export type LlamaServer = Readonly<{ baseUrl: string; modelId: string; stop: () => Promise<void> }>;
@@ -47,6 +51,7 @@ export function buildServerArgs(options: LlamaServerOptions, port: number): stri
     "-fa",
     "on",
     ...roleArgs,
+    ...(options.threads === undefined ? [] : ["-t", String(options.threads)]),
     "--no-webui",
     "--host",
     LOOPBACK,
@@ -102,7 +107,13 @@ function spawnServer(options: LlamaServerOptions, port: number): Bun.Subprocess 
       stdin: "ignore",
       stdout: logFd,
       stderr: logFd,
-      env: { ...process.env, LD_LIBRARY_PATH: libraryPath },
+      env: {
+        ...process.env,
+        LD_LIBRARY_PATH: libraryPath,
+        ...(options.cudaVisibleDevices === undefined
+          ? {}
+          : { CUDA_VISIBLE_DEVICES: options.cudaVisibleDevices }),
+      },
     });
   } finally {
     closeSync(logFd);

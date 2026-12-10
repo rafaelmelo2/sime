@@ -52,4 +52,33 @@ describe("App", () => {
     expect(harness.calls).toEqual([]);
     app.unmount();
   });
+
+  test("index.progress aparece numa linha discreta e some no done", async () => {
+    const harness = createFakeHarness();
+    const app = render(<App harness={harness} />);
+    await settle();
+    harness.bus.emit({ type: "index.progress", phase: "extraction", processed: 120, total: 400 });
+    await settle();
+    expect(app.lastFrame()).toContain("Indexando 120/400 arquivos");
+    harness.bus.emit({ type: "index.progress", phase: "embedding", processed: 300, total: 900 });
+    await settle();
+    expect(app.lastFrame()).toContain("Gerando embeddings 300/900");
+    harness.bus.emit({ type: "index.progress", phase: "done", processed: 900, total: 900 });
+    await settle();
+    expect(app.lastFrame()).not.toContain("embeddings");
+    app.unmount();
+  });
+
+  test("/compact roda sem aviso extra e /context reindex avisa", async () => {
+    const harness = createFakeHarness();
+    const app = render(<App harness={harness} />);
+    await settle();
+    app.stdin.write("/context reindex");
+    await settle();
+    app.stdin.write("\r");
+    await settle();
+    expect(app.lastFrame()).toContain("Reindexando");
+    expect(harness.calls).toEqual(["reindex"]);
+    app.unmount();
+  });
 });

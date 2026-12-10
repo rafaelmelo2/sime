@@ -1,5 +1,6 @@
 import {
   DEFAULT_LOCAL_CONTEXT_TOKENS,
+  type EmbeddingDevice,
   type LocalModelConfig,
   type RuntimeVariant,
 } from "../config/schema.ts";
@@ -80,7 +81,18 @@ export const LOCAL_MODELS: readonly CatalogModel[] = [
   },
 ];
 
-export function modelUrl(model: CatalogModel): string {
+export type EmbeddingCatalogModel = Omit<CatalogModel, "minVramMiB">;
+
+/** Modelo de embedding da busca vetorial (SPEC §7); roda em CPU, então não depende de VRAM. */
+export const EMBEDDING_MODEL: EmbeddingCatalogModel = {
+  id: "qwen3-embedding-0.6b",
+  repo: "Qwen/Qwen3-Embedding-0.6B-GGUF",
+  file: "Qwen3-Embedding-0.6B-Q8_0.gguf",
+  bytes: 639_150_592,
+  sha256: "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439",
+};
+
+export function modelUrl(model: Pick<CatalogModel, "repo" | "file">): string {
   return `https://huggingface.co/${model.repo}/resolve/main/${model.file}`;
 }
 
@@ -117,6 +129,14 @@ export function selectLocalModel(hardware: HardwareInfo, overrideId?: string): L
     contextTokens: DEFAULT_LOCAL_CONTEXT_TOKENS,
     gpuLayers: maxVramMiB >= model.minVramMiB ? ALL_LAYERS_ON_GPU : NO_LAYERS_ON_GPU,
   };
+}
+
+/** Abaixo disso, os ~244 MiB do embedding com GPU visível apertam o modelo de chat no alvo de 4 GB. */
+const MIN_VRAM_FOR_EMBEDDING_GPU_ASSIST_MIB = 6000;
+
+export function selectEmbeddingDevice(hardware: HardwareInfo): EmbeddingDevice {
+  const maxVramMiB = Math.max(0, ...hardware.gpus.map((gpu) => gpu.vramMiB));
+  return maxVramMiB >= MIN_VRAM_FOR_EMBEDDING_GPU_ASSIST_MIB ? "gpu-assist" : "cpu";
 }
 
 export function findCatalogModel(id: string): CatalogModel {

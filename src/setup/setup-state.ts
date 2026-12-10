@@ -2,14 +2,20 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
 import type { SimePaths } from "../config/paths.ts";
-import { LocalModelConfigSchema, RuntimeVariantSchema } from "../config/schema.ts";
+import {
+  EmbeddingConfigSchema,
+  LocalModelConfigSchema,
+  RuntimeVariantSchema,
+} from "../config/schema.ts";
 
 export const SETUP_STEPS = [
   "runtime",
   "model",
   "download",
+  "embedding",
   "credentials",
   "directories",
+  "knowledge",
   "config",
   "smoke",
 ] as const;
@@ -22,6 +28,7 @@ export const SetupStateSchema = z.object({
   variant: RuntimeVariantSchema.optional(),
   serverBinary: z.string().optional(),
   localModel: LocalModelConfigSchema.optional(),
+  embedding: EmbeddingConfigSchema.optional(),
 });
 export type SetupState = z.infer<typeof SetupStateSchema>;
 

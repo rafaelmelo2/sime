@@ -3,17 +3,21 @@ import { join } from "node:path";
 import type { SimePaths } from "../config/paths.ts";
 import type { LocalModelConfig, RuntimeVariant, SimeConfig } from "../config/schema.ts";
 import { loadCredentials, saveConfig, saveCredentials } from "../config/store.ts";
+import { ensureVectorExtension } from "../context/vector-extension.ts";
 import {
   findCatalogModel,
   modelUrl,
   REMOTE_MODEL_ID,
   RUNTIME_BUILD,
+  selectEmbeddingDevice,
   selectLocalModel,
   selectRuntimeVariant,
 } from "./catalog.ts";
 import { promptSecret, validateAnthropicKey } from "./credentials.ts";
 import { type DownloadRequest, downloadVerified } from "./download.ts";
 import { detectHardware, type HardwareInfo } from "./hardware.ts";
+import { downloadEmbeddingModel, prepareKnowledgeBase } from "./knowledge-steps.ts";
+import { createProgressReporter } from "./progress-reporter.ts";
 import { ensureRuntime } from "./runtime-install.ts";
 import { loadSetupState, type SetupState, type SetupStep, saveSetupState } from "./setup-state.ts";
 
@@ -26,6 +30,7 @@ export type SetupDeps = Readonly<{
   downloadVerified: (request: DownloadRequest) => Promise<void>;
   validateAnthropicKey: (key: string) => Promise<boolean>;
   promptSecret: (question: string) => Promise<string>;
+  ensureVectorExtension: (runtimeDir: string) => Promise<string>;
 }>;
 
 export type SetupRequest = Readonly<{
@@ -50,9 +55,9 @@ const DEFAULT_DEPS: SetupDeps = {
   downloadVerified,
   validateAnthropicKey: (key) => validateAnthropicKey(key),
   promptSecret,
+  ensureVectorExtension,
 };
 const MAX_KEY_ATTEMPTS = 3;
-const PROGRESS_STEP_PERCENT = 10;
 const BYTES_PER_GIB = 1024 ** 3;
 
 function describeHardware(hardware: HardwareInfo): string[] {
@@ -69,17 +74,6 @@ function describeHardware(hardware: HardwareInfo): string[] {
     lines.push(`GPU: ${gpu.name}, ${gpu.vramMiB} MiB, driver ${gpu.driverVersion}`);
   }
   return lines;
-}
-
-function createProgressReporter(report: SetupReporter, label: string) {
-  let lastReported = -1;
-  return ({ downloadedBytes, totalBytes }: { downloadedBytes: number; totalBytes?: number }) => {
-    if (!totalBytes) return;
-    const percent = Math.floor(((downloadedBytes / totalBytes) * 100) / PROGRESS_STEP_PERCENT);
-    if (percent === lastReported) return;
-    lastReported = percent;
-    report(`Baixando ${label}: ${percent * PROGRESS_STEP_PERCENT}%`);
-  };
 }
 
 async function persist(context: SetupContext, patch: Partial<SetupState>): Promise<void> {
@@ -135,6 +129,26 @@ async function downloadModel(context: SetupContext): Promise<void> {
   report("Modelo verificado.");
 }
 
+async function downloadEmbedding(context: SetupContext): Promise<void> {
+  const { paths, report } = context.request;
+  const embedding = await downloadEmbeddingModel({
+    paths,
+    report,
+    downloadVerified: context.deps.downloadVerified,
+    device: selectEmbeddingDevice(context.hardware),
+  });
+  await persist(context, { embedding });
+}
+
+async function createKnowledgeBase(context: SetupContext): Promise<void> {
+  const { paths, report } = context.request;
+  await prepareKnowledgeBase({
+    paths,
+    report,
+    ensureVectorExtension: context.deps.ensureVectorExtension,
+  });
+}
+
 async function isKeyValid(context: SetupContext, key: string): Promise<boolean> {
   try {
     return await context.deps.validateAnthropicKey(key);
@@ -185,6 +199,7 @@ function buildConfig(state: SetupState): SimeConfig {
     version: 1,
     runtime: { build: RUNTIME_BUILD, variant: state.variant, serverBinary: state.serverBinary },
     localModel: requireModel(state),
+    ...(state.embedding ? { embedding: state.embedding } : {}),
     remote: { provider: "anthropic", model: REMOTE_MODEL_ID },
     permissions: { extraReadRoots: [] },
   };
@@ -208,11 +223,17 @@ function dropStaleModelSteps(state: SetupState, requestedModel?: string): SetupS
   return { ...state, completed, localModel: undefined };
 }
 
+/** Setup feito antes da Fase 2 não gravou o embedding na config: refaz a etapa "config". */
+function dropStaleConfigStep(state: SetupState): SetupState {
+  if (state.completed.includes("embedding")) return state;
+  return { ...state, completed: state.completed.filter((step) => step !== "config") };
+}
+
 async function createContext(request: SetupRequest): Promise<SetupContext> {
   const deps = { ...DEFAULT_DEPS, ...request.deps };
   const hardware = await deps.detectHardware(request.paths);
   const saved = await loadSetupState(request.paths);
-  const state = dropStaleModelSteps(saved, request.options.model);
+  const state = dropStaleConfigStep(dropStaleModelSteps(saved, request.options.model));
   return { request, deps, hardware, state };
 }
 
@@ -223,8 +244,10 @@ export async function runSetup(request: SetupRequest): Promise<SimeConfig> {
   await runStep(context, "runtime", () => installRuntime(context));
   await runStep(context, "model", () => chooseModel(context));
   await runStep(context, "download", () => downloadModel(context));
+  await runStep(context, "embedding", () => downloadEmbedding(context));
   await runStep(context, "credentials", () => ensureCredentials(context));
   await runStep(context, "directories", () => createDataDirectories(context));
+  await runStep(context, "knowledge", () => createKnowledgeBase(context));
   await runStep(context, "config", () => writeConfig(context));
   await runStep(context, "smoke", () => runSmokeTest(context));
   return buildConfig(context.state);

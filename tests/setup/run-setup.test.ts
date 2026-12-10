@@ -6,7 +6,7 @@ import { resolveSimePaths, type SimePaths } from "../../src/config/paths.ts";
 import { loadConfig, loadCredentials } from "../../src/config/store.ts";
 import type { HardwareInfo } from "../../src/setup/hardware.ts";
 import { runSetup, type SetupDeps } from "../../src/setup/run-setup.ts";
-import { loadSetupState } from "../../src/setup/setup-state.ts";
+import { loadSetupState, saveSetupState } from "../../src/setup/setup-state.ts";
 
 let home: string;
 let paths: SimePaths;
@@ -38,6 +38,10 @@ function makeDeps(overrides: Partial<SetupDeps> = {}): SetupDeps {
     },
     validateAnthropicKey: async (key) => key === "good",
     promptSecret: async () => "good",
+    ensureVectorExtension: async () => {
+      count("vector");
+      return "/fake/vec0.so";
+    },
     ...overrides,
   };
 }
@@ -68,6 +72,30 @@ test("setup completo salva config, credencial 0600 e estado", async () => {
   expect((await loadSetupState(paths)).completed).toContain("smoke");
 });
 
+test("setup grava embedding na config e prepara o banco de conhecimento", async () => {
+  const config = await runSetup(request(async () => {}, makeDeps()));
+  expect(config.embedding).toEqual({
+    id: "qwen3-embedding-0.6b",
+    file: "Qwen3-Embedding-0.6B-Q8_0.gguf",
+    // 12 GB de VRAM no hardware falso: sobra espaço para o apoio da GPU.
+    device: "gpu-assist",
+  });
+  expect(calls.vector).toBe(1);
+  expect((await stat(paths.knowledge)).isDirectory()).toBe(true);
+  expect((await stat(paths.memory)).isDirectory()).toBe(true);
+});
+
+test("setup anterior à Fase 2 regrava a config com o embedding", async () => {
+  const deps = makeDeps();
+  await runSetup(request(async () => {}, deps));
+  const state = await loadSetupState(paths);
+  const legacy = state.completed.filter((step) => step !== "embedding" && step !== "knowledge");
+  await saveSetupState(paths, { ...state, completed: legacy, embedding: undefined });
+  const config = await runSetup(request(async () => {}, deps));
+  expect(config.embedding?.id).toBe("qwen3-embedding-0.6b");
+  expect((await loadConfig(paths))?.embedding?.id).toBe("qwen3-embedding-0.6b");
+});
+
 test("retoma após falha no smoke sem refazer runtime nem download", async () => {
   const deps = makeDeps();
   await expect(
@@ -78,7 +106,7 @@ test("retoma após falha no smoke sem refazer runtime nem download", async () =>
     ),
   ).rejects.toThrow("smoke falhou");
   await runSetup(request(async () => {}, deps));
-  expect(calls).toEqual({ runtime: 1, download: 1 });
+  expect(calls).toEqual({ runtime: 1, download: 2, vector: 1 });
 });
 
 test("--model força o modelo e invalida download anterior", async () => {
@@ -86,7 +114,7 @@ test("--model força o modelo e invalida download anterior", async () => {
   await runSetup(request(async () => {}, deps));
   const config = await runSetup(request(async () => {}, deps, "qwen3.5-4b"));
   expect(config.localModel.id).toBe("qwen3.5-4b");
-  expect(calls.download).toBe(2);
+  expect(calls.download).toBe(3);
 });
 
 test("falha de rede na validação explica e para", async () => {

@@ -14,6 +14,21 @@ export const LocalModelConfigSchema = z.object({
 });
 export type LocalModelConfig = z.infer<typeof LocalModelConfigSchema>;
 
+/** Modelo de embedding da busca vetorial; ausente em configs anteriores à Fase 2. */
+/**
+ * `cpu` esconde a GPU do processo (0 MiB de VRAM, ~4,6x mais lento);
+ * `gpu-assist` mantém `-ngl 0` com a GPU visível (~244 MiB de VRAM). Medido na Fase 2.
+ */
+export const EmbeddingDeviceSchema = z.enum(["cpu", "gpu-assist"]);
+export type EmbeddingDevice = z.infer<typeof EmbeddingDeviceSchema>;
+
+export const EmbeddingConfigSchema = z.object({
+  id: z.string().min(1),
+  file: z.string().min(1),
+  device: EmbeddingDeviceSchema.default("cpu"),
+});
+export type EmbeddingConfig = z.infer<typeof EmbeddingConfigSchema>;
+
 export const SimeConfigSchema = z.object({
   version: z.literal(1),
   runtime: z.object({
@@ -22,6 +37,7 @@ export const SimeConfigSchema = z.object({
     serverBinary: z.string().min(1),
   }),
   localModel: LocalModelConfigSchema,
+  embedding: EmbeddingConfigSchema.optional(),
   remote: z.object({
     provider: z.literal("anthropic"),
     model: z.string().min(1),

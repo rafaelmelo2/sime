@@ -21,7 +21,9 @@ async function runWithPolicy<Input>(
   input: Input,
   context: ToolContext,
 ): Promise<ToolOutcome> {
-  if (definition.risk !== "read") {
+  // Aprovação só para o que muda o mundo do usuário. `internal` grava apenas nos bancos do
+  // sime, e o usuário revisa e confirma o resultado por /memory.
+  if (definition.risk === "write" || definition.risk === "execute") {
     const summary = definition.describeCall(input, context);
     const approved = await context.requestApproval({ tool: definition.name, summary });
     if (!approved)

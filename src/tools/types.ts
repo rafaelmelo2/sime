@@ -4,9 +4,10 @@ import type { ToolSpec } from "../providers/types.ts";
 /**
  * Risco declarado pela ferramenta. A política de permissões decide o que precisa
  * de aprovação a partir dele (SPEC §14): leitura dentro das raízes é livre,
- * escrita e comando passam pelo usuário.
+ * escrita e comando passam pelo usuário. `internal` só escreve nos bancos do
+ * próprio sime (memória) e também é livre.
  */
-export type ToolRisk = "read" | "write" | "execute";
+export type ToolRisk = "read" | "internal" | "write" | "execute";
 
 export type ApprovalRequest = Readonly<{ tool: string; summary: string }>;
 

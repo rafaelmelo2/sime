@@ -1,12 +1,15 @@
 import type { Harness, ProviderChoice } from "../harness/types.ts";
 
-export type CommandResult = Readonly<{ kind: "reply"; text: string }> | Readonly<{ kind: "exit" }>;
+import { runCompact, runContext, runMemory } from "./context-commands.ts";
+
+/** `silent`: o comando já avisou por evento e não há resposta a mostrar. */
+export type CommandResult =
+  | Readonly<{ kind: "reply"; text: string }>
+  | Readonly<{ kind: "exit" }>
+  | Readonly<{ kind: "silent" }>;
 
 const DEFERRED_PHASES: Readonly<Record<string, number>> = {
-  "/context": 2,
-  "/memory": 2,
   "/workspace": 2,
-  "/compact": 2,
   "/agents": 3,
   "/permissions": 3,
 };
@@ -20,10 +23,13 @@ const HELP_TEXT = [
   "  /resume    lista as sessões; /resume 2 retoma a 2ª",
   "  /status    sessão, workspace, provedor e modelo",
   "  /model     /model local ou /model opus",
+  "  /context   índice do projeto e trechos da última mensagem; /context reindex",
+  "  /memory    lista; add <texto>, confirm <id>, edit <id> <texto>, forget <id>",
+  "  /compact   encolhe saídas antigas de ferramenta do histórico",
   "  /doctor    diagnóstico (rode `sime doctor` no terminal)",
   "  /setup     reconfigurar (rode `sime setup` no terminal)",
   "  /exit      encerrar",
-  "Em breve: /context, /memory, /workspace, /compact, /agents, /permissions",
+  "Em breve: /workspace, /agents, /permissions",
 ].join("\n");
 
 function reply(text: string): CommandResult {
@@ -51,6 +57,12 @@ export function executeCommand(line: string, harness: Harness): CommandResult {
       return reply(formatStatus(harness));
     case "/model":
       return runModel(harness, args[0]);
+    case "/context":
+      return runContext(harness, args);
+    case "/memory":
+      return runMemory(harness, args);
+    case "/compact":
+      return runCompact(harness);
     case "/doctor":
       return reply("Rode `sime doctor` no terminal.");
     case "/setup":

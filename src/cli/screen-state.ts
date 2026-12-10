@@ -1,3 +1,4 @@
+import type { IndexProgress } from "../context/engine-types.ts";
 import type { SimeEvent } from "../events/types.ts";
 import { OUTPUT_MAX_LENGTH, summarizeToolInput, truncate } from "./tool-format.ts";
 
@@ -27,6 +28,8 @@ export type ScreenState = Readonly<{
   pendingTools: readonly PendingTool[];
   approval: PendingApproval | null;
   expandOutput: boolean;
+  /** Progresso da indexação; nulo quando ociosa. */
+  indexProgress: IndexProgress | null;
   nextId: number;
 }>;
 
@@ -44,6 +47,7 @@ export function createScreenState(): ScreenState {
     pendingTools: [],
     approval: null,
     expandOutput: false,
+    indexProgress: null,
     nextId: 1,
   };
 }
@@ -66,7 +70,12 @@ function reduceEvent(state: ScreenState, event: SimeEvent): ScreenState {
   switch (event.type) {
     case "session.created":
     case "session.resumed":
-      return { ...createScreenState(), epoch: state.epoch + 1, expandOutput: state.expandOutput };
+      return {
+        ...createScreenState(),
+        epoch: state.epoch + 1,
+        expandOutput: state.expandOutput,
+        indexProgress: state.indexProgress,
+      };
     case "user.message":
       return addText(state, "user", event.text);
     case "assistant.delta":
@@ -81,6 +90,8 @@ function reduceEvent(state: ScreenState, event: SimeEvent): ScreenState {
       return addText(state, "notice", `Modelo carregado: ${event.modelId}`);
     case "status":
       return addText(state, "notice", event.message);
+    case "index.progress":
+      return { ...state, indexProgress: event.phase === "done" ? null : event };
     case "turn.cancelled":
       return addText({ ...state, streaming: "" }, "notice", "Turno cancelado.");
     case "turn.failed":
@@ -131,4 +142,17 @@ function completeTool(
     pendingTools: state.pendingTools.filter((pending) => pending.callId !== event.callId),
     nextId: state.nextId + 1,
   };
+}
+
+const PROGRESS_LABELS: Readonly<Record<IndexProgress["phase"], string>> = {
+  discovery: "Indexando {n}/{t} arquivos",
+  extraction: "Indexando {n}/{t} arquivos",
+  embedding: "Gerando embeddings {n}/{t}",
+  done: "",
+};
+
+export function formatIndexProgress(progress: IndexProgress): string {
+  return PROGRESS_LABELS[progress.phase]
+    .replace("{n}", String(progress.processed))
+    .replace("{t}", String(progress.total));
 }

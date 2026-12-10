@@ -503,6 +503,8 @@ Eventos relevantes:
 - assistant.message
 - memory.updated
 
+Também existem `context.retrieved` (referências do contexto entregue ao modelo, sem o texto dos trechos), `index.progress` (só na tela, não persistido), `approval.resolved`, `turn.cancelled` e `turn.failed`.
+
 O registro deverá permitir reconstruir execuções, investigar falhas e retomar sessões.
 
 Informações sensíveis deverão ser protegidas ou omitidas dos logs.
@@ -688,6 +690,8 @@ Concluída em 10/12/2026 (ver `docs/decisions/0002-fundacao-fase-1.md`).
 - Ferramentas básicas.
 
 ### Fase 2 — Context Engine
+
+Concluída em 10/12/2026 (ver `docs/decisions/0003-context-engine-fase-2.md`).
 
 - Discovery.
 - Scanner.

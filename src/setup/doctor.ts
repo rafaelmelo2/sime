@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { SimePaths } from "../config/paths.ts";
 import type { SimeConfig } from "../config/schema.ts";
 import { loadConfig, loadCredentials } from "../config/store.ts";
+import { ensureVectorExtension } from "../context/vector-extension.ts";
 import { queryGpus } from "./hardware.ts";
 
 export type DoctorCheck = Readonly<{ name: string; ok: boolean; detail: string }>;
@@ -54,6 +55,27 @@ async function checkModel(paths: SimePaths, config: SimeConfig | undefined): Pro
   return { name, ok, detail: ok ? file : `arquivo ausente: ${file}` };
 }
 
+async function checkEmbedding(
+  paths: SimePaths,
+  config: SimeConfig | undefined,
+): Promise<DoctorCheck> {
+  const name = "Modelo de embedding";
+  if (!config) return { name, ok: false, detail: NEEDS_CONFIG };
+  if (!config.embedding) return { name, ok: false, detail: "não configurado; rode: sime setup" };
+  const file = join(paths.models, config.embedding.file);
+  const ok = await isFile(file);
+  return { name, ok, detail: ok ? file : `arquivo ausente: ${file}` };
+}
+
+async function checkVectorExtension(paths: SimePaths): Promise<DoctorCheck> {
+  const name = "Extensão vetorial (sqlite-vec)";
+  try {
+    return { name, ok: true, detail: await ensureVectorExtension(paths.runtime) };
+  } catch (error) {
+    return { name, ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 async function checkCredentials(
   paths: SimePaths,
   env: Record<string, string | undefined>,
@@ -84,6 +106,8 @@ export async function runDoctor(
     check,
     await checkBinary(config),
     await checkModel(paths, config),
+    await checkEmbedding(paths, config),
+    await checkVectorExtension(paths),
     await checkCredentials(paths, env),
     await checkNvidiaSmi(),
   ];
