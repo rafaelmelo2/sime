@@ -30,3 +30,26 @@
 ## Não testado
 
 - Chamada real ao Opus: exige a chave do dono e gasta crédito. Coberto por testes contra servidor falso (reenvio dos blocos de raciocínio, corpo do request, recusa, uso com cache).
+
+## Janela pela VRAM e modo longo na RAM
+
+Pedido do dono: usar a RAM também, com inteligência. Decisão: rápido por padrão, longo sob demanda.
+
+Medições (RTX 3060 12 GB, b13146, `-fa on`, KV q8_0, `-np 1`, delta de VRAM):
+
+- Qwen3.5-4B: 16k = 3196 MiB, 32k = 3549, 64k = 4253 (cerca de 22 MiB por mil tokens de janela).
+- Qwen3.5-9B: 16k = cerca de 5500 MiB, 64k = cerca de 6510 (cerca de 21 MiB por mil tokens).
+- 4B com 64k e prompt de 18.382 tokens: KV na GPU = 2918 tok/s de prompt e 75,4 tok/s de geração; `--no-kv-offload` (KV na RAM) = 3159 MiB de VRAM, 2076 tok/s de prompt e 17,0 tok/s de geração.
+- 4B com 131072 e `--no-kv-offload`, pela API do Model Manager: troca do principal (16k) para o longo em 4,3 s; delta de VRAM 3614 MiB; RSS do processo 3355 MiB (contra 1003 MiB no principal); resposta curta a 20,7 tok/s.
+
+Decisões:
+
+| # | Tema | Decisão |
+|---|---|---|
+| 13 | Janela no setup | Maior entre 64k, 32k e 16k que cabe na VRAM total com reserva de 1024 MiB (`requiredMiBFor` + `VRAM_RESERVE_MIB`); nunca abaixo de 16k. Vale para o principal e o forte |
+| 14 | Modo longo | Slot `long` do Model Manager: mesmo arquivo do principal, `longContextTokens` (131072 com 16 GB de RAM, 65536 com 8 GB), `--no-kv-offload`. Não existe se o longo não passa da janela do principal |
+| 15 | Quando usar | O laço troca para o longo só quando as mensagens do passo não cabem no orçamento do provedor local atual, e fica nele pelo resto do turno, avisando por status. Nunca com o remoto |
+| 16 | Guarda de RAM | Antes de subir, confere `MemAvailable` contra o KV estimado vezes 1,2; sem folga, não sobe e avisa por status |
+| 17 | Volta | Após 5 min sem uso (`LONG_IDLE_MS`) volta ao principal |
+
+Limitações: a geração com KV na RAM é cerca de 4x mais lenta; os subagentes ainda não recebem o provedor longo (ficam no orçamento do local).

@@ -16,6 +16,8 @@ export type LlamaServerOptions = Readonly<{
   logFile: string;
   /** "embedding" sobe o servidor só para vetores: sem template de chat e sem cache quantizado. */
   role: "chat" | "embedding";
+  /** false mantém o KV cache na RAM (`--no-kv-offload`): janela longa sem gastar VRAM, mais lenta. */
+  kvOffload?: boolean;
   /** Threads de CPU (`-t`); ausente deixa o padrão do llama-server. */
   threads?: number;
   /** "" esconde todas as GPUs do processo (CUDA_VISIBLE_DEVICES). */
@@ -51,6 +53,7 @@ export function buildServerArgs(options: LlamaServerOptions, port: number): stri
     "-fa",
     "on",
     ...roleArgs,
+    ...(options.kvOffload === false ? ["--no-kv-offload"] : []),
     ...(options.threads === undefined ? [] : ["-t", String(options.threads)]),
     "--no-webui",
     "--host",

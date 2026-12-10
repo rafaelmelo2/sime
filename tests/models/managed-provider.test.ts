@@ -27,6 +27,7 @@ function fakeManager(acquired: string[], used: { count: number }): ModelManager 
     modelIdOf: () => "Qwen-X",
     contextTokensOf: () => 16384,
     hasSlot: () => true,
+    unavailableReason: async () => null,
     markUsed: () => {
       used.count++;
     },

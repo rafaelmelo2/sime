@@ -69,3 +69,16 @@ test("falha cedo mostrando o fim do log quando o processo morre", async () => {
   );
   expect(readFileSync(logFile, "utf8")).toContain("modelo corrompido");
 });
+
+test("kvOffload false adiciona --no-kv-offload; o padrão não", () => {
+  const base = {
+    binaryPath: "/b",
+    modelPath: "/m.gguf",
+    contextTokens: 16384,
+    gpuLayers: -1,
+    logFile: "/l",
+    role: "chat",
+  } as const;
+  expect(buildServerArgs({ ...base, kvOffload: false }, 1)).toContain("--no-kv-offload");
+  expect(buildServerArgs(base, 1)).not.toContain("--no-kv-offload");
+});

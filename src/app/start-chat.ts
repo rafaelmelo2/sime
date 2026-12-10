@@ -4,6 +4,7 @@ import { renderChat } from "../cli/render-chat.tsx";
 import type { SimePaths } from "../config/paths.ts";
 import type { Credentials, SimeConfig } from "../config/schema.ts";
 import type { SimeEvent } from "../events/types.ts";
+import { startMcpRuntime } from "../mcp/mcp-runtime.ts";
 import { createSqliteSessionStore } from "../sessions/sqlite-store.ts";
 import { assembleHarness } from "./assemble-harness.ts";
 import { startContextRuntime } from "./context-runtime.ts";
@@ -29,7 +30,8 @@ export async function startChat(request: ChatRequest): Promise<void> {
   const manager = await createConfiguredModelManager(request.paths, request.config, (event) =>
     emit(event),
   );
-  const [, context] = await Promise.all([
+  const mcpWarnings: string[] = [];
+  const [, context, mcp] = await Promise.all([
     // Sobe o modelo principal já: erro de runtime aparece antes do chat, não na 1ª mensagem.
     manager.acquire("primary"),
     startContextRuntime({
@@ -40,10 +42,16 @@ export async function startChat(request: ChatRequest): Promise<void> {
       onProgress: (progress) => emit({ type: "index.progress", ...progress }),
       onWarning: (message) => emit({ type: "status", message }),
     }),
+    startMcpRuntime({
+      configFile: request.paths.mcpFile,
+      logsDir: request.paths.logs,
+      onWarning: (message) => mcpWarnings.push(message),
+    }),
   ]);
   const sessionStore = createSqliteSessionStore(request.paths.sessionsDb);
   const stopAll = async () => {
     await context.stop();
+    await mcp.stop();
     await manager.stop();
     sessionStore.close();
   };
@@ -54,9 +62,10 @@ export async function startChat(request: ChatRequest): Promise<void> {
       localProviders: createManagedProviders(manager),
       context,
       sessionStore,
+      mcp,
     });
     emit = (event) => harness.bus.emit(event);
-    for (const message of context.warnings) emit({ type: "status", message });
+    for (const message of [...context.warnings, ...mcpWarnings]) emit({ type: "status", message });
     if (shouldAutoIndex(request.workspace)) void harness.reindexWorkspace();
     else
       emit({

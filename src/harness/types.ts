@@ -1,6 +1,7 @@
 import type { AgentDefinition } from "../agents/types.ts";
 import type { ContextReference, IndexStats } from "../context/engine-types.ts";
 import type { EventBus } from "../events/bus.ts";
+import type { McpServerStatus } from "../mcp/mcp-runtime.ts";
 import type { MemoryKind, MemoryRecord, MemoryStatus } from "../memory/types.ts";
 import type { PermissionDecision } from "../permissions/policy.ts";
 import type { SessionSummary } from "../sessions/types.ts";
@@ -44,6 +45,7 @@ export type Harness = Readonly<{
   getStatus: () => HarnessStatus;
   /** Tokens e custo da sessão (inclui subagentes), local e remoto separados. */
   getUsageTotals: () => UsageTotals;
+  getMcpServers: () => readonly McpServerStatus[];
   /** Estatísticas do índice; nulo sem Context Engine. */
   getContextStats: () => IndexStats | null;
   /** Referências do contexto da última mensagem; nulo se ainda não houve busca. */

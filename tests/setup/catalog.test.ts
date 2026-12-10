@@ -1,19 +1,25 @@
 import { expect, test } from "bun:test";
 import {
+  findCatalogModel,
+  requiredMiBFor,
+  selectContextTokens,
   selectEmbeddingDevice,
   selectLocalModel,
+  selectLongContextTokens,
   selectRuntimeVariant,
   selectStrongModel,
 } from "../../src/setup/catalog.ts";
 import type { HardwareInfo } from "../../src/setup/hardware.ts";
 
-function hardwareWith(gpus: HardwareInfo["gpus"]): HardwareInfo {
+const GIB = 1024 ** 3;
+
+function hardwareWith(gpus: HardwareInfo["gpus"], ramBytes = 1): HardwareInfo {
   return {
     os: "linux",
     isWsl: false,
     cpuModel: "cpu",
     cpuCores: 8,
-    ramBytes: 1,
+    ramBytes,
     freeDiskBytes: 1,
     gpus,
   };
@@ -79,4 +85,45 @@ test("--strong-model força mesmo sem VRAM e rejeita id desconhecido", () => {
     "qwen3.5-9b",
   );
   expect(() => selectStrongModel(hardwareWith([]), primary4b, "nao-existe")).toThrow("nao-existe");
+});
+
+test("requiredMiBFor soma o KV extra por mil tokens ao medido a 16k", () => {
+  const model = findCatalogModel("qwen3.5-4b");
+  expect(requiredMiBFor(model, 16_384)).toBe(model.requiredMiB);
+  expect(requiredMiBFor(model, 65_536)).toBe(model.requiredMiB + 48 * 22);
+});
+
+test("janela pela VRAM: maior que cabe com a reserva, nunca abaixo de 16k", () => {
+  const model = findCatalogModel("qwen3.5-4b");
+  expect(selectContextTokens(model, 12_288)).toBe(65_536);
+  expect(selectContextTokens(model, 5000)).toBe(32_768);
+  expect(selectContextTokens(model, 4096)).toBe(16_384);
+  expect(selectContextTokens(model, 0)).toBe(16_384);
+});
+
+test("janela longa pela RAM total: 16 GB 128k, 8 GB 64k, menos disso nada", () => {
+  expect(selectLongContextTokens(32 * GIB)).toBe(131_072);
+  expect(selectLongContextTokens(8 * GIB)).toBe(65_536);
+  expect(selectLongContextTokens(4 * GIB)).toBeUndefined();
+});
+
+test("setup: 12 GB de VRAM fica com 64k e longo de 128k", () => {
+  const config = selectLocalModel(hardwareWith([gpu(12288)], 32 * GIB), "qwen3.5-4b");
+  expect(config).toMatchObject({ contextTokens: 65_536, longContextTokens: 131_072 });
+});
+
+test("setup: 4 GB de VRAM e 8 GB de RAM ficam com 16k e longo de 64k", () => {
+  const config = selectLocalModel(hardwareWith([gpu(4096)], 8 * GIB));
+  expect(config).toMatchObject({ contextTokens: 16_384, longContextTokens: 65_536 });
+});
+
+test("setup: sem RAM para o longo ou longo que não passa da janela, sem modo longo", () => {
+  expect(selectLocalModel(hardwareWith([gpu(4096)], 4 * GIB)).longContextTokens).toBeUndefined();
+  expect(
+    selectLocalModel(hardwareWith([gpu(12288)], 8 * GIB), "qwen3.5-4b").longContextTokens,
+  ).toBeUndefined();
+});
+
+test("modelo forte também ganha a janela pela VRAM", () => {
+  expect(selectStrongModel(hardwareWith([gpu(12288)]), primary4b)?.contextTokens).toBe(65_536);
 });

@@ -4,17 +4,24 @@ import type { SimePaths } from "../config/paths.ts";
 import type { Credentials, SimeConfig } from "../config/schema.ts";
 import { createHarness } from "../harness/create-harness.ts";
 import type { Harness } from "../harness/types.ts";
+import type { McpRuntime } from "../mcp/mcp-runtime.ts";
 import { openPolicyStore } from "../permissions/policy-store.ts";
 import { createAnthropicProvider } from "../providers/anthropic.ts";
 import type { ModelProvider } from "../providers/types.ts";
 import type { SessionStore } from "../sessions/types.ts";
 import { createSessionTools } from "../tools/index.ts";
 import { createToolRegistry } from "../tools/registry.ts";
+import { WEB_SEARCH_TOOL_NAME } from "../tools/web-tools.ts";
+import { createSearxngProvider } from "../web/searxng.ts";
 import type { ContextRuntime } from "./context-runtime.ts";
 import { createTeamTools, describeTeamForPrompt } from "./team-tools.ts";
 
-/** Nomes que os agentes podem pedir no frontmatter além das ferramentas da sessão. */
-const DELEGATION_TOOL_NAMES = ["delegate_task", "run_plan"] as const;
+/**
+ * Nomes que os agentes podem pedir no frontmatter além das ferramentas da sessão.
+ * `web_search` entra sempre: sem SearXNG configurado ela não existe, mas o agente
+ * pesquisador continua válido e o runner só entrega as ferramentas que existem.
+ */
+const EXTRA_TOOL_NAMES = ["delegate_task", "run_plan", WEB_SEARCH_TOOL_NAME] as const;
 
 export type AssembleRequest = Readonly<{
   paths: SimePaths;
@@ -22,9 +29,15 @@ export type AssembleRequest = Readonly<{
   credentials: Credentials;
   workspace: string;
   /** Modelos locais do Model Manager: o principal e, se configurado, o forte (SPEC §10, nível 2). */
-  localProviders: Readonly<{ local: ModelProvider; strong?: ModelProvider }>;
+  localProviders: Readonly<{
+    local: ModelProvider;
+    strong?: ModelProvider;
+    long?: ModelProvider;
+  }>;
   context: ContextRuntime;
   sessionStore: SessionStore;
+  /** Servidores MCP do usuário (SPEC §18, Fase 5); as ferramentas deles entram como as nativas. */
+  mcp?: McpRuntime;
 }>;
 
 /**
@@ -38,16 +51,18 @@ export async function assembleHarness(request: AssembleRequest): Promise<Harness
     if (!harness) throw new Error("Harness usado antes de ser criado (bug de montagem).");
     return harness;
   };
+  const searxngUrl = request.config.web?.searxngUrl;
   const baseTools = createSessionTools({
     engine: request.context.engine,
     memory: request.context.memory,
     workspace: request.workspace,
     getSessionId: () => harness?.getStatus().sessionId ?? "",
     onMemoryChanged: (change) => harness?.bus.emit({ type: "memory.updated", ...change }),
-  });
+    web: { searchProvider: searxngUrl ? createSearxngProvider(searxngUrl) : undefined },
+  }).concat(request.mcp?.tools() ?? []);
   const catalog = await loadAgentCatalog({
     userAgentsDir: request.paths.agents,
-    knownTools: [...baseTools.map((tool) => tool.name), ...DELEGATION_TOOL_NAMES],
+    knownTools: [...baseTools.map((tool) => tool.name), ...EXTRA_TOOL_NAMES],
   });
   const providers = {
     ...request.localProviders,
@@ -78,6 +93,7 @@ export async function assembleHarness(request: AssembleRequest): Promise<Harness
     budget: { contextTokens: request.config.localModel.contextTokens },
     agents: catalog,
     policy: openPolicyStore(request.paths.permissionsFile),
+    mcpServers: () => request.mcp?.servers() ?? [],
   });
   return harness;
 }

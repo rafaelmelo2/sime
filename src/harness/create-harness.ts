@@ -3,6 +3,7 @@ import type { ContextEngine } from "../context/engine-types.ts";
 import { createEventBus } from "../events/bus.ts";
 import { redactSecrets } from "../events/redact.ts";
 import { PERSISTED_EVENT_TYPES, type TranscriptEntry } from "../events/types.ts";
+import type { McpServerStatus } from "../mcp/mcp-runtime.ts";
 import type { MemoryStore } from "../memory/types.ts";
 import type { PolicyStore } from "../permissions/policy-store.ts";
 import type { ChatMessage, ModelProvider } from "../providers/types.ts";
@@ -23,7 +24,7 @@ const SESSION_LIST_LIMIT = 50;
 export type HarnessOptions = Readonly<{
   workspace: string;
   sessionStore: SessionStore;
-  providers: Readonly<{ local: ModelProvider; remote?: ModelProvider }>;
+  providers: Readonly<{ local: ModelProvider; long?: ModelProvider; remote?: ModelProvider }>;
   registry: ToolRegistry;
   systemPrompt: string;
   readRoots: readonly string[];
@@ -31,6 +32,8 @@ export type HarnessOptions = Readonly<{
   memory?: MemoryStore;
   agents?: AgentCatalog;
   policy?: PolicyStore;
+  /** Estado dos servidores MCP (SPEC §18, Fase 5); sem ele `/mcp` mostra lista vazia. */
+  mcpServers?: () => readonly McpServerStatus[];
   /** Janela do modelo local, em tokens; define as frações de visão geral, contexto e histórico. */
   budget?: Readonly<{ contextTokens: number }>;
 }>;
@@ -116,6 +119,9 @@ export function createHarness(options: HarnessOptions): Harness {
       history.push(
         ...(await runTurn({
           provider: currentProvider(),
+          ...(choice === "local" && options.providers.long
+            ? { longContextProvider: options.providers.long }
+            : {}),
           registry: options.registry,
           messages,
           toolContext,
@@ -233,6 +239,7 @@ export function createHarness(options: HarnessOptions): Harness {
       isBusy: turn !== null,
     }),
     getUsageTotals: () => usageTotals,
+    getMcpServers: () => options.mcpServers?.() ?? [],
     getContextStats: () => options.context?.stats() ?? null,
     getLastContext: () => contextSession.lastReferences(),
     reindexWorkspace,

@@ -2,7 +2,7 @@
 
 Harness multiagente local-first para o terminal. Roda modelos pequenos na sua GPU (alvo: 4 GB de VRAM) com `llama.cpp` e escala para o Claude Opus só quando precisa.
 
-> Estado: **Fase 1 (Foundation)**. Chat no terminal com modelo local, ferramentas básicas com aprovação, sessões persistentes e setup automático. Contexto de projeto, multiagente e escalonamento automático chegam nas próximas fases (ver `SPEC.md` §18).
+> Estado: Fases 1 a 5 da `SPEC.md` §18 implementadas. São elas: chat com modelo local, Context Engine com índice híbrido e memória, equipe de agentes com plano e validação, escada local → local forte → Opus com custo visível, web, planilhas CSV e MCP. A Fase 6 (otimização) está em andamento.
 
 ## Requisitos
 
@@ -22,6 +22,38 @@ sime setup             # detecta hardware, baixa runtime e modelo, pede a chave
 ```
 
 O setup é idempotente: pode ser interrompido e rodado de novo, e não baixa outra vez o que já foi verificado.
+
+### Instalar em outra máquina (passo a passo)
+
+Testado em Windows 11 + WSL2 (Ubuntu) com GPU NVIDIA. Em Linux nativo, pule o passo 1.
+
+1. **Windows:**
+   - Instale o driver NVIDIA mais recente (570 ou mais novo) **no Windows**. O WSL usa o driver do Windows; não instale driver NVIDIA dentro do Ubuntu.
+   - Depois, no PowerShell: `wsl --install -d Ubuntu`.
+2. **Ubuntu (WSL):**
+   ```bash
+   sudo apt update && sudo apt install -y git curl unzip
+   curl -fsSL https://bun.sh/install | bash   # instala o Bun
+   exec $SHELL                                 # recarrega o PATH
+   nvidia-smi                                  # deve listar a GPU; se não listar, reveja o driver no Windows
+   ```
+3. **Código:**
+   ```bash
+   git clone https://github.com/rafaelmelo2/sime.git   # repositório privado: use `gh auth login` ou chave SSH
+   cd sime
+   ./scripts/install.sh
+   ```
+   - Se aparecer o aviso de PATH, rode `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && exec $SHELL`.
+   - Não use o `npm` do Windows dentro do WSL: tudo aqui é com `bun`.
+4. **Setup:**
+   - Rode `sime setup`. Ele detecta a GPU e escolhe o modelo e a janela de contexto pela VRAM. Depois baixa o llama.cpp (~200 MB), o modelo (2,7 a 5,7 GB) e o modelo de embeddings (640 MB), confere o SHA-256 de tudo e pede a chave da Anthropic, que só é usada quando o Opus entra.
+   - Para forçar o modelo de 4B, rode `sime setup --model qwen3.5-4b`.
+   - Se a internet cair, rode de novo: o setup continua de onde parou.
+5. **Uso:**
+   - Rode `sime doctor` para conferir tudo.
+   - Depois, `cd` em um projeto e `sime`.
+
+Para atualizar depois: `cd sime && git pull && ./scripts/install.sh`. A config e os modelos em `~/.sime` são mantidos.
 
 ## Uso
 
@@ -55,6 +87,55 @@ Ao abrir, o sime indexa o diretório (código, Markdown e PDF) em segundo plano 
 
 `sime doctor` confere a instalação. `sime index [pasta]` indexa sem abrir o chat.
 
+## Web e planilhas
+
+**Web.** `web_fetch` baixa uma página pública (texto, JSON, Markdown, XML ou PDF) e pede sua aprovação a cada uso, porque o pedido sai da máquina e a URL pode vazar dado. Endereços privados, loopback, link-local e de metadata são bloqueados, inclusive em redirecionamentos (limite de 5 saltos, 15 s e 2 MB). Tudo que vem da web chega ao modelo marcado como dado não confiável. Limitação: entre a checagem do DNS e a conexão há uma janela de rebinding de DNS que o Bun não permite fechar (ADR 0006).
+
+`web_search` só existe se houver um SearXNG configurado. Sem ele, passe as URLs ao sime. Para subir um SearXNG local com Docker (versão fixa, sem `latest`):
+
+```bash
+mkdir -p ~/.sime/searxng
+cat > ~/.sime/searxng/settings.yml <<'YAML'
+use_default_settings: true
+server:
+  secret_key: "troque-por-um-valor-aleatorio"
+  limiter: false
+search:
+  formats:
+    - html
+    - json
+YAML
+docker run -d --name searxng -p 127.0.0.1:8888:8080 \
+  -v ~/.sime/searxng:/etc/searxng \
+  searxng/searxng:2026.12.6-410179429
+```
+
+A tag acima era a mais recente em 10/12/2026 em hub.docker.com/r/searxng/searxng/tags; confira e fixe a que preferir. O `formats` com `json` é o que habilita `format=json` (sem ele o SearXNG responde 403). Depois aponte o sime para a instância no `~/.sime/config/config.json`:
+
+```json
+{ "web": { "searxngUrl": "http://localhost:8888" } }
+```
+
+A instância é de confiança: o endereço configurado não passa pela guarda SSRF. Mantenha-a em `127.0.0.1`.
+
+**Planilhas.** `table_summary`, `table_query` e `table_compare` leem CSV e TSV (até 20 MB, dentro do workspace ou das pastas de leitura) sem pedir aprovação. Aceitam separador `,`, `;` ou tab, números `1.234,56` e `1,234.56`, datas `aaaa-mm-dd` e `dd/mm/aaaa`. `table_query` usa `where` no formato `coluna op valor` (`=`, `!=`, `>`, `<`, `>=`, `<=`, `contém`). Para gerar um CSV, o agente usa `write_file`. XLSX ainda não é suportado: exporte como CSV.
+
+Agentes novos: `researcher` (pesquisa com fontes por URL), `analyst` (planilhas) e `automator` (scripts testados, nunca agenda nada sem pedido).
+
+## MCP
+
+Servidores MCP (stdio) entram como ferramentas do sime. Configure em `~/.sime/config/mcp.json`, no formato usual:
+
+```json
+{
+  "mcpServers": {
+    "codebase": { "command": "codebase-memory-mcp", "args": [] }
+  }
+}
+```
+
+As ferramentas aparecem como `mcp__<servidor>__<ferramenta>`. Só as marcadas pelo servidor como somente leitura (`readOnlyHint`) rodam sem aprovação; as demais pedem `s/a/n` como qualquer comando. `/mcp` mostra o estado de cada servidor. Um servidor que falha vira aviso e não impede o chat. O log de cada um fica em `~/.sime/logs/mcp-<nome>.log`.
+
 ## Custo e envio à nuvem
 
 O único modelo remoto é o Claude Opus 5.5 (`claude-opus-5-5`). Cada passo do modelo grava um evento `usage.recorded` com tokens e custo (US$ 4 por milhão de tokens de entrada, US$ 20 de saída, US$ 5 de escrita de cache e US$ 0,20 de leitura de cache; local custa zero). `/cost` soma a sessão, subagentes inclusos, e a soma é refeita ao retomar uma sessão. Se a Anthropic mudar os preços, atualize `src/providers/pricing.ts`.
@@ -80,8 +161,12 @@ Escolhidos pelo setup conforme a VRAM, baixados do Hugging Face com SHA-256 conf
 | VRAM | Modelo |
 |---|---|
 | menos de 3,5 GB | Qwen3.5-4B Q4_K_M na CPU |
-| 3,5 a 8 GB | Qwen3.5-4B Q4_K_M na GPU (16k de contexto, ~3,2 GB medidos) |
-| 8 GB ou mais | Qwen3.5-9B Q4_K_M na GPU |
+| 3,5 a 8 GB | Qwen3.5-4B Q4_K_M na GPU |
+| 8 GB ou mais | Qwen3.5-9B Q4_K_M na GPU (ou 4B com `--model qwen3.5-4b`, mais rápido) |
+
+**Janela de contexto.** O setup escolhe a maior janela (16k, 32k ou 64k tokens) cujo cache cabe na VRAM com 1 GB de folga. Cada mil tokens de janela custam ~22 MB de VRAM: o 4B usa 3,2 GB com 16k e 4,3 GB com 64k.
+
+**Janela longa na RAM, sob demanda.** Se a RAM permite (64k com 8 GB, 128k com 16 GB), o setup também configura `longContextTokens`. Quando um passo não cabe na janela normal, o sime recarrega o mesmo modelo com o cache de contexto na RAM (`--no-kv-offload`), em cerca de 4 s, e volta ao modo rápido após 5 min ocioso. Medido no 4B: geração de 75 a 83 tok/s com o cache na GPU e ~20 tok/s com ele na RAM.
 
 Embeddings da busca: Qwen3-Embedding-0.6B Q8_0 (639 MB). Roda só na CPU abaixo de 6 GB de VRAM, para não disputar memória com o modelo de chat.
 

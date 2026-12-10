@@ -7,13 +7,19 @@ import {
   modelIdFromPath,
   startLlamaServer,
 } from "./llama-server.ts";
+import { readAvailableRamMiB } from "./ram-probe.ts";
 import { readFreeVramMiB } from "./vram-probe.ts";
 
 /** Depois deste tempo sem uso, o modelo forte cede a VRAM de volta ao principal. */
 export const STRONG_IDLE_MS = 5 * 60_000;
+/** Depois deste tempo sem uso, a janela longa (KV na RAM, lenta) volta ao principal. */
+export const LONG_IDLE_MS = 5 * 60_000;
+/** Folga sobre o KV estimado: buffers de computação e o crescimento do processo. */
+const RAM_KV_MARGIN = 1.2;
+const KIB_PER_KILO_TOKEN = 1024;
 const CHAT_SERVER_LOG = "llama-server.log";
 
-export type ModelSlot = "primary" | "strong";
+export type ModelSlot = "primary" | "strong" | "long";
 
 export type SlotModel = Readonly<{
   file: string;
@@ -23,6 +29,10 @@ export type SlotModel = Readonly<{
   /** VRAM medida com o modelo inteiro na GPU no contexto configurado. */
   requiredMiB: number;
   totalLayers: number;
+  /** false mantém o KV na RAM (`--no-kv-offload`); ausente = KV na GPU. */
+  kvOffload?: boolean;
+  /** MiB de KV por mil tokens; com `kvOffload: false` serve para conferir a RAM livre antes de subir. */
+  kvMiBPerKiloToken?: number;
 }>;
 
 export type ModelEvent = Extract<SimeEvent, { type: "model.loaded" | "model.unloaded" }>;
@@ -33,12 +43,14 @@ export type ModelManagerOptions = Readonly<{
   binaryPath: string;
   modelsDir: string;
   logsDir: string;
-  models: Readonly<{ primary: SlotModel; strong?: SlotModel }>;
+  models: Readonly<{ primary: SlotModel; strong?: SlotModel; long?: SlotModel }>;
   onEvent?: (event: ModelEvent) => void;
   /** Injetáveis para teste. */
   startServer?: (options: LlamaServerOptions) => Promise<LlamaServer>;
   readFreeVram?: () => Promise<number | null>;
+  readAvailableRam?: () => Promise<number | null>;
   strongIdleMs?: number;
+  longIdleMs?: number;
 }>;
 
 export type ModelManager = Readonly<{
@@ -47,6 +59,8 @@ export type ModelManager = Readonly<{
   modelIdOf: (slot: ModelSlot) => string;
   contextTokensOf: (slot: ModelSlot) => number;
   hasSlot: (slot: ModelSlot) => boolean;
+  /** Motivo pelo qual o slot não sobe agora (hoje: RAM livre curta para o KV longo); null = pode subir. */
+  unavailableReason: (slot: ModelSlot) => Promise<string | null>;
   /** Marca uso recente: adia a volta do slot forte para o principal. */
   markUsed: () => void;
   /** Desliga o servidor ativo; um novo `acquire` sobe de novo. */
@@ -59,18 +73,35 @@ type ActiveServer = Readonly<{ slot: ModelSlot; server: LlamaServer; contextToke
 export function createModelManager(options: ModelManagerOptions): ModelManager {
   const startServer = options.startServer ?? startLlamaServer;
   const readFreeVram = options.readFreeVram ?? readFreeVramMiB;
-  const idleMs = options.strongIdleMs ?? STRONG_IDLE_MS;
+  const readAvailableRam = options.readAvailableRam ?? readAvailableRamMiB;
+  const idleMsBySlot = {
+    primary: 0,
+    strong: options.strongIdleMs ?? STRONG_IDLE_MS,
+    long: options.longIdleMs ?? LONG_IDLE_MS,
+  } as const;
   let active: ActiveServer | undefined;
   let queue: Promise<unknown> = Promise.resolve();
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let lastUsedAt = Date.now();
 
   function modelFor(slot: ModelSlot): SlotModel {
-    const model = slot === "primary" ? options.models.primary : options.models.strong;
+    const model = options.models[slot];
     if (!model) {
       throw new Error(`Slot "${slot}" não configurado no Model Manager; esperado "primary"`);
     }
     return model;
+  }
+
+  async function unavailableReason(slot: ModelSlot): Promise<string | null> {
+    const model = modelFor(slot);
+    if (model.kvOffload !== false || active?.slot === slot) return null;
+    const availableMiB = await readAvailableRam();
+    if (availableMiB === null) return null;
+    const neededMiB = Math.ceil(
+      ((model.kvMiBPerKiloToken ?? 0) * model.contextTokens * RAM_KV_MARGIN) / KIB_PER_KILO_TOKEN,
+    );
+    if (availableMiB >= neededMiB) return null;
+    return `RAM livre insuficiente para a janela longa de ${model.contextTokens} tokens: ${availableMiB} MiB livres, preciso de ${neededMiB} MiB`;
   }
 
   /** Serializa as operações: nunca há dois llama-server de chat subindo juntos. */
@@ -108,6 +139,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
       modelPath: join(options.modelsDir, model.file),
       contextTokens: model.contextTokens,
       gpuLayers,
+      ...(model.kvOffload === undefined ? {} : { kvOffload: model.kvOffload }),
       logFile: join(options.logsDir, CHAT_SERVER_LOG),
       role: "chat",
     });
@@ -133,20 +165,20 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
   function scheduleIdleCheck(): void {
     clearTimeout(idleTimer);
     idleTimer = undefined;
-    if (active?.slot !== "strong") return;
-    const remaining = Math.max(0, lastUsedAt + idleMs - Date.now());
+    if (!active || active.slot === "primary") return;
+    const remaining = Math.max(0, lastUsedAt + idleMsBySlot[active.slot] - Date.now());
     idleTimer = setTimeout(returnToPrimary, remaining);
     idleTimer.unref();
   }
 
   function returnToPrimary(): void {
     idleTimer = undefined;
-    if (Date.now() - lastUsedAt < idleMs) {
+    if (active && Date.now() - lastUsedAt < idleMsBySlot[active.slot]) {
       scheduleIdleCheck();
       return;
     }
     enqueue(async () => {
-      if (active?.slot === "strong") await switchTo("primary");
+      if (active && active.slot !== "primary") await switchTo("primary");
     }).catch(() => {
       // Sem VRAM ou arquivo ausente: o próximo acquire do primário relata o erro de verdade.
     });
@@ -162,11 +194,16 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
   return {
     acquire: async (slot) => {
       modelFor(slot);
-      return enqueue(() => switchTo(slot));
+      return enqueue(async () => {
+        const reason = await unavailableReason(slot);
+        if (reason) throw new Error(reason);
+        return switchTo(slot);
+      });
     },
     modelIdOf: (slot) => modelIdFromPath(modelFor(slot).file),
     contextTokensOf: (slot) => modelFor(slot).contextTokens,
-    hasSlot: (slot) => slot === "primary" || options.models.strong !== undefined,
+    hasSlot: (slot) => options.models[slot] !== undefined,
+    unavailableReason: (slot) => enqueue(() => unavailableReason(slot)),
     markUsed: () => {
       lastUsedAt = Date.now();
     },

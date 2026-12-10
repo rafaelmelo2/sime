@@ -65,5 +65,7 @@ export type ModelProvider = Readonly<{
   maxOutputTokens: number;
   /** Janela do modelo local; com ela o laço ajusta as mensagens a cada passo. Remoto omite. */
   contextTokens?: number;
+  /** Motivo pelo qual o provedor não pode ser usado agora (ex.: RAM curta); null ou ausente = pode. */
+  unavailableReason?: () => Promise<string | null>;
   streamChat: (request: ChatRequest) => AsyncIterable<ProviderStreamEvent>;
 }>;

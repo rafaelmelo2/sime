@@ -10,6 +10,7 @@ import type {
   ToolCall,
 } from "../providers/types.ts";
 import type { ToolContext, ToolOutcome, ToolRegistry } from "../tools/types.ts";
+import { chooseStepProvider } from "./provider-for-step.ts";
 import { fitStepMessages, messageBudgetFor } from "./turn-budget.ts";
 
 export const MAX_STEPS = 25;
@@ -17,6 +18,8 @@ export const CANCELLED_TOOL_OUTPUT = "Cancelado pelo usuário antes de executar.
 
 export type RunTurnOptions = Readonly<{
   provider: ModelProvider;
+  /** Provedor local de janela longa: assume o passo e o resto do turno se as mensagens não couberem no atual. */
+  longContextProvider?: ModelProvider;
   registry: ToolRegistry;
   messages: readonly ChatMessage[];
   toolContext: ToolContext;
@@ -140,13 +143,30 @@ async function runStep(options: RunTurnOptions, produced: ChatMessage[]): Promis
   return step;
 }
 
+/** Troca para a janela longa quando o passo não cabe no provedor atual; vale pelo resto do turno. */
+async function withStepProvider(
+  options: RunTurnOptions,
+  produced: readonly ChatMessage[],
+): Promise<RunTurnOptions> {
+  const provider = await chooseStepProvider({
+    current: options.provider,
+    longContextProvider: options.longContextProvider,
+    messages: [...options.messages, ...produced],
+    tools: options.registry.specs(),
+    bus: options.bus,
+  });
+  return provider === options.provider ? options : { ...options, provider };
+}
+
 /** Roda passos até o modelo terminar, o limite de passos ou o cancelamento. Devolve as mensagens novas. */
 export async function runTurn(options: RunTurnOptions): Promise<ChatMessage[]> {
   const maxSteps = options.maxSteps ?? MAX_STEPS;
   const produced: ChatMessage[] = [];
+  let stepOptions = options;
   try {
     for (let step = 0; step < maxSteps; step++) {
-      const result = await runStep(options, produced);
+      stepOptions = await withStepProvider(stepOptions, produced);
+      const result = await runStep(stepOptions, produced);
       if (result.stopReason === "cancelled" || options.toolContext.signal.aborted) {
         options.bus.emit({ type: "turn.cancelled" });
         return produced;

@@ -141,3 +141,42 @@ test("slot forte sem configuração falha dizendo o slot", async () => {
   expect(manager.hasSlot("strong")).toBe(false);
   await expect(manager.acquire("strong")).rejects.toThrow('Slot "strong"');
 });
+
+const long: SlotModel = {
+  ...primary,
+  contextTokens: 131_072,
+  kvOffload: false,
+  kvMiBPerKiloToken: 22,
+};
+
+test("slot longo: sobe sem KV na GPU, troca do principal e volta após a ociosidade", async () => {
+  const { manager, state } = setup({
+    models: { primary, long },
+    longIdleMs: 30,
+    readAvailableRam: async () => 20_000,
+  });
+  await manager.acquire("primary");
+  await manager.acquire("long");
+  expect(state.started[1]).toMatchObject({ contextTokens: 131_072, kvOffload: false });
+  expect(state.events.at(-1)).toEqual({
+    type: "model.loaded",
+    modelId: "small",
+    contextTokens: 131_072,
+  });
+  await Bun.sleep(150);
+  expect(state.started.at(-1)?.contextTokens).toBe(16_384);
+  expect(state.stopped).toEqual(["small", "small"]);
+  await manager.stop();
+});
+
+test("slot longo sem RAM livre não sobe e diz o motivo", async () => {
+  const { manager, state } = setup({
+    models: { primary, long },
+    readAvailableRam: async () => 1000,
+  });
+  await manager.acquire("primary");
+  expect(await manager.unavailableReason("long")).toContain("RAM livre insuficiente");
+  await expect(manager.acquire("long")).rejects.toThrow("1000 MiB livres");
+  expect(state.started).toHaveLength(1);
+  await manager.stop();
+});

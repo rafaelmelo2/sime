@@ -61,6 +61,8 @@ export type CatalogModel = Readonly<{
   minVramMiB: number;
   /** VRAM medida com o modelo inteiro na GPU: 16k de contexto, KV q8_0, `-np 1` (ADR 0002). */
   requiredMiB: number;
+  /** VRAM (ou RAM, com `--no-kv-offload`) a mais por mil tokens de janela, KV q8_0, `-np 1`. */
+  kvMiBPerKiloToken: number;
   /** `block_count` do GGUF (n_layer do llama-server). */
   layers: number;
 }>;
@@ -75,6 +77,7 @@ export const LOCAL_MODELS: readonly CatalogModel[] = [
     sha256: "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
     minVramMiB: 8000,
     requiredMiB: 5536, // medido: delta de memory.used com 16k, KV q8_0, -np 1 (RTX 3060, 4B descarregado)
+    kvMiBPerKiloToken: 21, // medido: 16k = ~5500 MiB e 64k = ~6510 MiB (RTX 3060, b13146)
     layers: 32,
   },
   {
@@ -85,11 +88,15 @@ export const LOCAL_MODELS: readonly CatalogModel[] = [
     sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
     minVramMiB: 3500,
     requiredMiB: 3200,
+    kvMiBPerKiloToken: 22, // medido: 16k = 3196, 32k = 3549, 64k = 4253 MiB (RTX 3060, b13146)
     layers: 32,
   },
 ];
 
-export type EmbeddingCatalogModel = Omit<CatalogModel, "minVramMiB" | "requiredMiB" | "layers">;
+export type EmbeddingCatalogModel = Omit<
+  CatalogModel,
+  "minVramMiB" | "requiredMiB" | "kvMiBPerKiloToken" | "layers"
+>;
 
 /** Modelo de embedding da busca vetorial (SPEC §7); roda em CPU, então não depende de VRAM. */
 export const EMBEDDING_MODEL: EmbeddingCatalogModel = {
@@ -102,6 +109,37 @@ export const EMBEDDING_MODEL: EmbeddingCatalogModel = {
 
 export function modelUrl(model: Pick<CatalogModel, "repo" | "file">): string {
   return `https://huggingface.co/${model.repo}/resolve/main/${model.file}`;
+}
+
+const KIB_PER_KILO_TOKEN = 1024;
+/** Janelas oferecidas pela VRAM, da maior para a menor; nunca abaixo da última. */
+const CONTEXT_STEPS_TOKENS = [65_536, 32_768, DEFAULT_LOCAL_CONTEXT_TOKENS] as const;
+/** O desktop e outros programas também usam a GPU: essa folga não entra na janela. */
+export const VRAM_RESERVE_MIB = 1024;
+const BYTES_PER_GIB = 1024 ** 3;
+const LONG_CONTEXT_STEPS = [
+  { minRamGiB: 16, tokens: 131_072 },
+  { minRamGiB: 8, tokens: 65_536 },
+] as const;
+
+/** VRAM do modelo inteiro na GPU com a janela pedida: o medido a 16k mais o KV extra. */
+export function requiredMiBFor(model: CatalogModel, contextTokens: number): number {
+  const extraKiloTokens = (contextTokens - DEFAULT_LOCAL_CONTEXT_TOKENS) / KIB_PER_KILO_TOKEN;
+  return model.requiredMiB + extraKiloTokens * model.kvMiBPerKiloToken;
+}
+
+/** Maior janela que cabe na VRAM total com a reserva; nunca abaixo de 16k. */
+export function selectContextTokens(model: CatalogModel, maxVramMiB: number): number {
+  const fits = CONTEXT_STEPS_TOKENS.find(
+    (tokens) => requiredMiBFor(model, tokens) + VRAM_RESERVE_MIB <= maxVramMiB,
+  );
+  return fits ?? DEFAULT_LOCAL_CONTEXT_TOKENS;
+}
+
+/** Janela do modo longo (KV na RAM) pela RAM total; undefined = a máquina não comporta. */
+export function selectLongContextTokens(ramBytes: number): number | undefined {
+  const ramGiB = ramBytes / BYTES_PER_GIB;
+  return LONG_CONTEXT_STEPS.find((step) => ramGiB >= step.minRamGiB)?.tokens;
 }
 
 function driverMajor(driverVersion: string): number {
@@ -131,11 +169,15 @@ function pickModelForVram(maxVramMiB: number): CatalogModel {
 export function selectLocalModel(hardware: HardwareInfo, overrideId?: string): LocalModelConfig {
   const maxVramMiB = Math.max(0, ...hardware.gpus.map((gpu) => gpu.vramMiB));
   const model = overrideId ? findModel(overrideId) : pickModelForVram(maxVramMiB);
+  const contextTokens = selectContextTokens(model, maxVramMiB);
+  const longContextTokens = selectLongContextTokens(hardware.ramBytes);
+  const hasLongMode = longContextTokens !== undefined && longContextTokens > contextTokens;
   return {
     id: model.id,
     file: model.file,
-    contextTokens: DEFAULT_LOCAL_CONTEXT_TOKENS,
+    contextTokens,
     gpuLayers: maxVramMiB >= model.minVramMiB ? ALL_LAYERS_ON_GPU : NO_LAYERS_ON_GPU,
+    ...(hasLongMode ? { longContextTokens } : {}),
   };
 }
 
@@ -144,11 +186,11 @@ const MIN_TOTAL_VRAM_FOR_STRONG_MODEL_MIB = 8000;
 const PRIMARY_MODEL_FOR_STRONG_ID = "qwen3.5-4b";
 const STRONG_MODEL_ID = "qwen3.5-9b";
 
-function toLocalConfig(model: CatalogModel): LocalModelConfig {
+function toLocalConfig(model: CatalogModel, maxVramMiB: number): LocalModelConfig {
   return {
     id: model.id,
     file: model.file,
-    contextTokens: DEFAULT_LOCAL_CONTEXT_TOKENS,
+    contextTokens: selectContextTokens(model, maxVramMiB),
     gpuLayers: ALL_LAYERS_ON_GPU,
   };
 }
@@ -163,11 +205,11 @@ export function selectStrongModel(
   primary: LocalModelConfig,
   overrideId?: string,
 ): LocalModelConfig | undefined {
-  if (overrideId) return toLocalConfig(findModel(overrideId));
   const maxVramMiB = Math.max(0, ...hardware.gpus.map((gpu) => gpu.vramMiB));
+  if (overrideId) return toLocalConfig(findModel(overrideId), maxVramMiB);
   const isOffered =
     maxVramMiB >= MIN_TOTAL_VRAM_FOR_STRONG_MODEL_MIB && primary.id === PRIMARY_MODEL_FOR_STRONG_ID;
-  return isOffered ? toLocalConfig(findModel(STRONG_MODEL_ID)) : undefined;
+  return isOffered ? toLocalConfig(findModel(STRONG_MODEL_ID), maxVramMiB) : undefined;
 }
 
 /** Abaixo disso, os ~244 MiB do embedding com GPU visível apertam o modelo de chat no alvo de 4 GB. */

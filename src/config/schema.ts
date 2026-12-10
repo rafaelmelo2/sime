@@ -11,6 +11,8 @@ export const LocalModelConfigSchema = z.object({
   file: z.string().min(1),
   contextTokens: z.number().int().positive(),
   gpuLayers: z.number().int().min(-1),
+  /** Janela do modo longo (KV na RAM, mais lento); ausente ou <= contextTokens = sem modo longo. */
+  longContextTokens: z.number().int().positive().optional(),
 });
 export type LocalModelConfig = z.infer<typeof LocalModelConfigSchema>;
 
@@ -55,6 +57,8 @@ export const SimeConfigSchema = z.object({
     effort: RemoteEffortSchema.default("high"),
     consent: CloudConsentSchema.default("ask"),
   }),
+  /** Busca na web: sem `searxngUrl` a ferramenta `web_search` não existe (SPEC §18, ADR 0006). */
+  web: z.object({ searxngUrl: z.url().optional() }).optional(),
   permissions: z.object({
     /** Pastas que o sime pode ler além do workspace atual. */
     extraReadRoots: z.array(z.string()).default([]),

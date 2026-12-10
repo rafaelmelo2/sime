@@ -5,6 +5,8 @@ import type { ChatRequest, ModelProvider, ProviderStreamEvent } from "../provide
 import type { ModelManager, ModelSlot } from "./model-manager.ts";
 import { QWEN_NON_THINKING_SAMPLING } from "./qwen-sampling.ts";
 
+const ID_PREFIX_BY_SLOT = { primary: "local", strong: "strong", long: "long" } as const;
+
 export type ManagedProviderOptions = Readonly<{
   manager: ModelManager;
   slot: ModelSlot;
@@ -19,7 +21,7 @@ export function createManagedProvider(options: ManagedProviderOptions): ModelPro
   const { manager, slot } = options;
   const sampling = options.sampling ?? QWEN_NON_THINKING_SAMPLING;
   const modelId = manager.modelIdOf(slot);
-  const id = `${slot === "primary" ? "local" : "strong"}:${modelId}`;
+  const id = `${ID_PREFIX_BY_SLOT[slot]}:${modelId}`;
   let current: { baseUrl: string; provider: ModelProvider } | undefined;
 
   function delegateFor(baseUrl: string): ModelProvider {
@@ -49,6 +51,7 @@ export function createManagedProvider(options: ManagedProviderOptions): ModelPro
     kind: "local",
     maxOutputTokens: LOCAL_MAX_OUTPUT_TOKENS,
     contextTokens: manager.contextTokensOf(slot),
+    unavailableReason: () => manager.unavailableReason(slot),
     streamChat,
   };
 }
