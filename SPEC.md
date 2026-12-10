@@ -727,6 +727,8 @@ Concluída em 10/12/2026 (ver `docs/decisions/0005-inteligencia-hibrida-fase-4.m
 
 ### Fase 5 — General Purpose
 
+Concluída em 10/12/2026 (ver `docs/decisions/0006-uso-geral-fase-5.md`): web com guarda SSRF e busca via SearXNG, planilhas CSV/TSV, agentes researcher, analyst e automator, e cliente MCP stdio próprio. XLSX e DOCX aguardam decisão sobre pacote.
+
 - Desenvolvimento de software.
 - Documentos.
 - Planilhas.

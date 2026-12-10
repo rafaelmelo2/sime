@@ -48,6 +48,7 @@ export function realToolNames(): string[] {
     workspace: "/tmp",
     getSessionId: () => "s",
     onMemoryChanged: () => {},
+    web: { searchProvider: { search: async () => [] } },
   });
   return registry.specs().map((spec) => spec.name);
 }

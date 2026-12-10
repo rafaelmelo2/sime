@@ -23,6 +23,8 @@
 | `src/providers` | Adaptadores de modelo (llama-server OpenAI-compatível, Anthropic) |
 | `src/models` | Ciclo de vida do `llama-server` |
 | `src/tools` | Ferramentas com schema zod e risco declarado |
+| `src/web` | Guarda SSRF, fetch de páginas, HTML em texto e busca (SearXNG) |
+| `src/tables` | Parser CSV, tipos de coluna, resumo, filtro e comparação de planilhas |
 | `src/permissions` | Raízes permitidas e bloqueios |
 | `src/sessions` | Log de eventos em SQLite e reconstrução da conversa |
 | `src/setup` | Hardware, catálogo, download verificado, runtime, credencial, doctor |

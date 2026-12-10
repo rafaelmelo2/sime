@@ -8,7 +8,9 @@ import { readFileTool } from "./read-file.ts";
 import { createToolRegistry, type RegisteredTool } from "./registry.ts";
 import { runCommandTool } from "./run-command.ts";
 import { searchTextTool } from "./search-text.ts";
+import { TABLE_TOOLS } from "./table-tools.ts";
 import type { ToolRegistry } from "./types.ts";
+import { createWebTools, type WebToolsOptions } from "./web-tools.ts";
 import { writeFileTool } from "./write-file.ts";
 
 const DEFAULT_TOOLS: readonly RegisteredTool[] = [
@@ -30,13 +32,16 @@ export type SessionToolRegistryOptions = Readonly<{
   workspace: string;
   getSessionId: () => string;
   onMemoryChanged: MemoryToolsOptions["onMemoryChanged"];
+  web?: WebToolsOptions;
 }>;
 
-/** Ferramentas padrão mais as de contexto e memória, quando o motor e o banco existem. */
+/** Ferramentas padrão, planilhas e web, mais as de contexto e memória quando o motor e o banco existem. */
 export function createSessionTools(options: SessionToolRegistryOptions): RegisteredTool[] {
-  const { engine, memory, workspace, getSessionId, onMemoryChanged } = options;
+  const { engine, memory, workspace, getSessionId, onMemoryChanged, web } = options;
   return [
     ...DEFAULT_TOOLS,
+    ...TABLE_TOOLS,
+    ...createWebTools(web ?? {}),
     ...(engine ? createContextTools(engine) : []),
     ...(memory ? createMemoryTools({ memory, workspace, getSessionId, onMemoryChanged }) : []),
   ];

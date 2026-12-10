@@ -63,6 +63,18 @@ export function defineTool<Input>(definition: ToolDefinition<Input>): Registered
   };
 }
 
+/**
+ * Ferramenta cujo schema já é JSON Schema (vindo de servidor MCP). O zod valida só que a entrada é
+ * um objeto; o schema original segue ao provedor sem conversão, e o servidor valida o resto.
+ */
+export function defineToolWithJsonSchema(
+  definition: Omit<ToolDefinition<Record<string, unknown>>, "inputSchema">,
+  jsonSchema: Readonly<Record<string, unknown>>,
+): RegisteredTool {
+  const tool = defineTool({ ...definition, inputSchema: z.record(z.string(), z.unknown()) });
+  return { ...tool, spec: { ...tool.spec, inputSchema: jsonSchema } };
+}
+
 function describeFailure(name: string, error: unknown): ToolOutcome {
   const message = error instanceof Error ? error.message : String(error);
   return { ok: false, output: `Falha em ${name}: ${message}` };

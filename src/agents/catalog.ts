@@ -17,6 +17,8 @@ export type LoadAgentCatalogOptions = Readonly<{
 }>;
 
 /** Lê um arquivo de agente. Lança com o motivo; quem chama decide se é aviso ou bug. */
+const MCP_TOOL_PREFIX = "mcp__";
+
 export function parseAgentFile(
   text: string,
   source: AgentSource,
@@ -31,12 +33,16 @@ export function parseAgentFile(
   }
   const systemPrompt = (match[2] ?? "").trim();
   if (!systemPrompt) throw new Error("o corpo (prompt do sistema) está vazio");
-  const unknown = parsed.data.tools.filter((tool) => !knownTools.includes(tool));
+  // Ferramenta MCP depende do servidor ter subido: ausente, o agente roda sem ela (o /mcp mostra o motivo).
+  const tools = parsed.data.tools.filter(
+    (tool) => knownTools.includes(tool) || !tool.startsWith(MCP_TOOL_PREFIX),
+  );
+  const unknown = tools.filter((tool) => !knownTools.includes(tool));
   if (unknown.length > 0)
     throw new Error(
       `ferramenta desconhecida em tools: ${unknown.join(", ")} (disponíveis: ${knownTools.join(", ")})`,
     );
-  return { ...parsed.data, systemPrompt, source };
+  return { ...parsed.data, tools, systemPrompt, source };
 }
 
 function loadBuiltins(knownTools: readonly string[]): AgentDefinition[] {

@@ -25,7 +25,17 @@ function userDir(files: Record<string, string>): string {
 test("embutidos são válidos contra as ferramentas reais da sessão", async () => {
   const catalog = await makeCatalog();
   const ids = catalog.list().map((agent) => agent.id);
-  expect(ids).toEqual(["explorer", "developer", "debugger", "reviewer", "tester", "documenter"]);
+  expect(ids).toEqual([
+    "explorer",
+    "developer",
+    "debugger",
+    "reviewer",
+    "tester",
+    "documenter",
+    "researcher",
+    "analyst",
+    "automator",
+  ]);
   expect(catalog.warnings).toEqual([]);
   expect(realToolNames()).toContain("recall");
 });
@@ -38,7 +48,7 @@ test("agente do usuário sobrescreve o embutido pelo id", async () => {
   const agent = catalog.get("explorer");
   expect(agent?.source).toBe("user");
   expect(agent?.systemPrompt).toBe("Prompt do usuário.");
-  expect(catalog.list()).toHaveLength(6);
+  expect(catalog.list()).toHaveLength(9);
 });
 
 test("arquivo inválido ou com ferramenta desconhecida vira warning e é ignorado", async () => {
@@ -63,6 +73,19 @@ test("embutido com ferramenta desconhecida lança erro", async () => {
 
 test("describeAgentsForPrompt lista id e descrição", async () => {
   const text = describeAgentsForPrompt(await makeCatalog());
-  expect(text.split("\n")).toHaveLength(6);
+  expect(text.split("\n")).toHaveLength(9);
   expect(text).toStartWith("- explorer: ");
+});
+
+test("ferramenta MCP de servidor que não subiu é retirada sem invalidar o agente", async () => {
+  const withMcp = VALID_USER_AGENT.replace(
+    "  - read_file",
+    "  - read_file\n  - mcp__github__list_issues",
+  );
+  const catalog = await loadAgentCatalog({
+    userAgentsDir: userDir({ "explorer.md": withMcp }),
+    knownTools: realToolNames(),
+  });
+  expect(catalog.warnings).toEqual([]);
+  expect(catalog.get("explorer")?.tools).toEqual(["read_file"]);
 });

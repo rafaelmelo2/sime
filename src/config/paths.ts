@@ -12,6 +12,8 @@ export type SimePaths = Readonly<{
   setupStateFile: string;
   /** Regras de permissão por workspace; fica em config, fora do alcance das ferramentas. */
   permissionsFile: string;
+  /** Servidores MCP do usuário (`mcpServers`, formato usual). */
+  mcpFile: string;
   /** Agentes do usuário (`*.md`), que sobrescrevem os embutidos pelo id. */
   agents: string;
   models: string;
@@ -40,6 +42,7 @@ export function resolveSimePaths(env: Record<string, string | undefined> = proce
     credentialsFile: join(config, "credentials.json"),
     setupStateFile: join(config, "setup-state.json"),
     permissionsFile: join(config, "permissions.json"),
+    mcpFile: join(config, "mcp.json"),
     agents: join(root, "agents"),
     models: join(root, "models"),
     runtime: join(root, "runtime"),
