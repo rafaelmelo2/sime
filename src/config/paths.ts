@@ -17,6 +17,10 @@ export type SimePaths = Readonly<{
   cache: string;
   downloads: string;
   logs: string;
+  /** Índices do Context Engine, um banco por workspace. */
+  knowledge: string;
+  memory: string;
+  memoryDb: string;
 }>;
 
 /** Resolve o layout de ~/.sime (SPEC §17). Nada fixo no código: a raiz vem do ambiente. */
@@ -38,5 +42,8 @@ export function resolveSimePaths(env: Record<string, string | undefined> = proce
     cache,
     downloads: join(cache, "downloads"),
     logs: join(root, "logs"),
+    knowledge: join(root, "knowledge"),
+    memory: join(root, "memory"),
+    memoryDb: join(root, "memory", "memory.db"),
   };
 }

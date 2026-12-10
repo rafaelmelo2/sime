@@ -30,6 +30,7 @@ export async function startConfiguredServer(
     contextTokens: config.localModel.contextTokens,
     gpuLayers: config.localModel.gpuLayers,
     logFile: join(paths.logs, LLAMA_SERVER_LOG),
+    role: "chat",
   });
 }
 

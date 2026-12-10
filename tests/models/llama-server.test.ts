@@ -11,7 +11,12 @@ function writeFakeBinary(dir: string, body: string): string {
   return path;
 }
 
-const base = { modelPath: "/m/Qwen3.gguf", contextTokens: 16384, gpuLayers: -1 };
+const base = {
+  modelPath: "/m/Qwen3.gguf",
+  contextTokens: 16384,
+  gpuLayers: -1,
+  role: "chat" as const,
+};
 
 test("flags: um slot, -ngl 99 para -1 e só loopback", () => {
   const args = buildServerArgs({ ...base, binaryPath: "x", logFile: "y" }, 1234).join(" ");
@@ -19,6 +24,17 @@ test("flags: um slot, -ngl 99 para -1 e só loopback", () => {
   expect(args).toContain("-ngl 99");
   expect(args).toContain("--host 127.0.0.1 --port 1234");
   expect(args).toContain("--no-webui");
+});
+
+test("papel embedding usa --embedding e não usa jinja nem cache-type", () => {
+  const args = buildServerArgs(
+    { ...base, role: "embedding", binaryPath: "x", logFile: "y" },
+    1234,
+  ).join(" ");
+  expect(args).toContain("--embedding -ub 2048 -b 2048");
+  expect(args).toContain("-np 1");
+  expect(args).not.toContain("--jinja");
+  expect(args).not.toContain("--cache-type");
 });
 
 test("sobe, responde /health e para com SIGTERM", async () => {

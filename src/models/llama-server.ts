@@ -14,6 +14,8 @@ export type LlamaServerOptions = Readonly<{
   contextTokens: number;
   gpuLayers: number;
   logFile: string;
+  /** "embedding" sobe o servidor só para vetores: sem template de chat e sem cache quantizado. */
+  role: "chat" | "embedding";
 }>;
 
 export type LlamaServer = Readonly<{ baseUrl: string; modelId: string; stop: () => Promise<void> }>;
@@ -25,8 +27,13 @@ async function findFreePort(): Promise<number> {
   return port;
 }
 
+/** Lote físico igual ao lógico: o embedder envia trechos longos de uma vez. */
+const EMBEDDING_ROLE_ARGS = ["--embedding", "-ub", "2048", "-b", "2048"] as const;
+const CHAT_ROLE_ARGS = ["--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--jinja"] as const;
+
 export function buildServerArgs(options: LlamaServerOptions, port: number): string[] {
   const layers = options.gpuLayers === -1 ? ALL_GPU_LAYERS : options.gpuLayers;
+  const roleArgs = options.role === "embedding" ? EMBEDDING_ROLE_ARGS : CHAT_ROLE_ARGS;
   return [
     "-m",
     options.modelPath,
@@ -39,11 +46,7 @@ export function buildServerArgs(options: LlamaServerOptions, port: number): stri
     String(layers),
     "-fa",
     "on",
-    "--cache-type-k",
-    "q8_0",
-    "--cache-type-v",
-    "q8_0",
-    "--jinja",
+    ...roleArgs,
     "--no-webui",
     "--host",
     LOOPBACK,
