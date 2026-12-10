@@ -19,10 +19,15 @@
   },
   "dependencies": {
     "@vscode/tree-sitter-wasm": "0.3.1",
+    "docx": "9.16.2",
     "ink": "^6.8.0",
+    "mammoth": "1.13.1",
+    "playwright-core": "1.66.0",
     "react": "^19.3.1",
+    "read-excel-file": "9.3.25",
     "sqlite-vec": "0.1.9",
     "unpdf": "3.0.0",
+    "write-excel-file": "4.1.12",
     "zod": "^4.6.7"
   },
   "devDependencies": {

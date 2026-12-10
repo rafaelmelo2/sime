@@ -15,7 +15,8 @@ const USAGE = `sime ${packageJson.version}
 
 Uso:
   sime                  abre o chat no diretório atual
-  sime setup [--model <id>] [--strong-model <id>]  configura hardware, runtime, modelos e chave da Anthropic
+  sime setup [--model <id>] [--strong-model <id>] [--no-browser]
+                        configura hardware, runtime, modelos, chave da Anthropic e navegador
   sime doctor           confere a instalação
   sime index [pasta]    indexa a pasta (padrão: diretório atual) sem abrir o chat
   sime --version        mostra a versão`;
@@ -35,6 +36,7 @@ async function setupCommand(paths: SimePaths, args: readonly string[]): Promise<
     options: {
       model: readOption(args, "--model", "qwen3.5-4b"),
       strongModel: readOption(args, "--strong-model", "qwen3.5-9b"),
+      noBrowser: args.includes("--no-browser"),
     },
     report: (line) => process.stdout.write(`${line}\n`),
     smokeTest: (candidate) => smokeTestLocalModel(paths, candidate),

@@ -18,24 +18,34 @@ function uniqueHeaders(raw: readonly string[]): string[] {
   });
 }
 
-function padRow(row: readonly string[], width: number, recordNumber: number): string[] {
+function padRow(
+  row: readonly string[],
+  width: number,
+  recordNumber: number,
+  format: string,
+): string[] {
   if (row.length > width) {
     throw new Error(
-      `CSV inválido: o registro ${recordNumber} tem ${row.length} células e o cabeçalho tem ${width}.`,
+      `${format} inválido: o registro ${recordNumber} tem ${row.length} células e o cabeçalho tem ${width}.`,
     );
   }
   return [...row, ...new Array<string>(width - row.length).fill("")];
 }
 
-export function buildTable(text: string): Table {
-  const [rawHeader, ...rawRows] = parseCsv(text);
-  if (!rawHeader) throw new Error("CSV vazio: esperado ao menos uma linha de cabeçalho.");
+/** Monta a tabela a partir de linhas já separadas em células; a primeira é o cabeçalho. */
+export function buildTableFromRows(records: readonly (readonly string[])[], format = "CSV"): Table {
+  const [rawHeader, ...rawRows] = records;
+  if (!rawHeader) throw new Error(`${format} vazio: esperado ao menos uma linha de cabeçalho.`);
   const headers = uniqueHeaders(rawHeader);
-  const rows = rawRows.map((row, index) => padRow(row, headers.length, index + 2));
+  const rows = rawRows.map((row, index) => padRow(row, headers.length, index + 2, format));
   const types = headers.map((_header, column) =>
     inferColumnType(rows.map((row) => row[column] ?? "")),
   );
   return { headers, rows, types };
+}
+
+export function buildTable(text: string): Table {
+  return buildTableFromRows(parseCsv(text));
 }
 
 export function findColumn(table: Table, name: string): number {

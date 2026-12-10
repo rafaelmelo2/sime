@@ -5,6 +5,12 @@ import type { SimeConfig } from "../config/schema.ts";
 import { loadConfig, loadCredentials } from "../config/store.ts";
 import { ensureVectorExtension } from "../context/vector-extension.ts";
 import { readFreeVramMiB } from "../models/vram-probe.ts";
+import { probeBrowser } from "../web/browse-page.ts";
+import {
+  browserExecutablePath,
+  currentBrowserAptCommand,
+  isBrowserPlatformSupported,
+} from "../web/browser-build.ts";
 import { queryGpus } from "./hardware.ts";
 
 export type DoctorCheck = Readonly<{ name: string; ok: boolean; detail: string }>;
@@ -114,6 +120,24 @@ async function checkCredentials(
   }
 }
 
+/** Opcional como o modelo forte: ausente não é erro; instalado e sem abrir é, com o apt exato. */
+async function checkBrowser(paths: SimePaths): Promise<DoctorCheck> {
+  const name = "Navegador (web_browse)";
+  if (!isBrowserPlatformSupported())
+    return { name, ok: true, detail: "sem build para esta plataforma (opcional)" };
+  const executable = browserExecutablePath(paths.runtime);
+  if (!(await isExecutable(executable))) {
+    return { name, ok: true, detail: "não instalado (opcional); para instalar: sime setup" };
+  }
+  try {
+    await probeBrowser(executable);
+    return { name, ok: true, detail: executable };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { name, ok: false, detail: `${reason}. Instale: ${await currentBrowserAptCommand()}` };
+  }
+}
+
 async function checkNvidiaSmi(): Promise<DoctorCheck> {
   const name = "nvidia-smi";
   const gpus = await queryGpus();
@@ -134,6 +158,7 @@ export async function runDoctor(
     await checkEmbedding(paths, config),
     await checkVectorExtension(paths),
     await checkCredentials(paths, env),
+    await checkBrowser(paths),
     await checkNvidiaSmi(),
     await checkFreeVram(),
   ];

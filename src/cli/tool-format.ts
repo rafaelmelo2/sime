@@ -31,6 +31,9 @@ const TOOL_FORMATTERS: Readonly<Record<string, (input: ToolInput) => string>> = 
   search_text: formatSearch,
   search_context: (input) => `Buscar contexto "${truncate(readText(input, "query"), 40)}"`,
   web_fetch: (input) => withArgument("Abrir", readText(input, "url")),
+  web_browse: (input) => withArgument("Abrir no navegador", readText(input, "url")),
+  write_xlsx: (input) => withArgument("Escrever", readText(input, "path")),
+  write_docx: (input) => withArgument("Escrever", readText(input, "path")),
   web_search: (input) => `Pesquisar "${truncate(readText(input, "query"), 40)}"`,
   delegate_task: (input) => `Delegar → ${readText(input, "agent")}`,
 };

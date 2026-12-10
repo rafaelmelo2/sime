@@ -6,6 +6,7 @@ import type { DiscoveredFile, FileKind } from "./types.ts";
 
 export const MAX_TEXT_FILE_BYTES = 1024 * 1024;
 export const MAX_PDF_BYTES = 32 * 1024 * 1024;
+export const MAX_DOCX_BYTES = 32 * 1024 * 1024;
 export const IGNORED_DIRECTORIES: ReadonlySet<string> = new Set([
   "node_modules",
   ".git",
@@ -23,6 +24,11 @@ export const IGNORED_DIRECTORIES: ReadonlySet<string> = new Set([
 
 const MARKDOWN_EXTENSIONS: ReadonlySet<string> = new Set([".md", ".markdown", ".mdx"]);
 const STAT_BATCH_SIZE = 64;
+/** Documentos binários são comprimidos: o limite de tamanho deles é maior que o de texto. */
+const BINARY_LIMITS: Partial<Record<FileKind, number>> = {
+  pdf: MAX_PDF_BYTES,
+  docx: MAX_DOCX_BYTES,
+};
 
 type Classification = Readonly<{ kind: FileKind; language?: string }>;
 
@@ -30,6 +36,7 @@ function classify(path: string): Classification | undefined {
   const extension = extname(path).toLowerCase();
   if (MARKDOWN_EXTENSIONS.has(extension)) return { kind: "markdown" };
   if (extension === ".pdf") return { kind: "pdf" };
+  if (extension === ".docx") return { kind: "docx" };
   const language = languageForPath(path);
   return language ? { kind: "code", language: language.id } : undefined;
 }
@@ -40,7 +47,7 @@ async function describeFile(root: string, path: string): Promise<DiscoveredFile 
   // lstat: link simbólico pode apontar para fora do workspace, então nunca é seguido.
   const stats = await lstat(join(root, path)).catch(() => undefined);
   if (!stats?.isFile()) return undefined;
-  const limit = classification.kind === "pdf" ? MAX_PDF_BYTES : MAX_TEXT_FILE_BYTES;
+  const limit = BINARY_LIMITS[classification.kind] ?? MAX_TEXT_FILE_BYTES;
   if (stats.size > limit) return undefined;
   return { path, ...classification, sizeBytes: stats.size, mtimeMs: stats.mtimeMs };
 }

@@ -12,6 +12,7 @@ import type { SessionStore } from "../sessions/types.ts";
 import { createSessionTools } from "../tools/index.ts";
 import { createToolRegistry } from "../tools/registry.ts";
 import { WEB_SEARCH_TOOL_NAME } from "../tools/web-tools.ts";
+import { browserExecutablePath } from "../web/browser-build.ts";
 import { createSearxngProvider } from "../web/searxng.ts";
 import type { ContextRuntime } from "./context-runtime.ts";
 import { createTeamTools, describeTeamForPrompt } from "./team-tools.ts";
@@ -58,7 +59,10 @@ export async function assembleHarness(request: AssembleRequest): Promise<Harness
     workspace: request.workspace,
     getSessionId: () => harness?.getStatus().sessionId ?? "",
     onMemoryChanged: (change) => harness?.bus.emit({ type: "memory.updated", ...change }),
-    web: { searchProvider: searxngUrl ? createSearxngProvider(searxngUrl) : undefined },
+    web: {
+      searchProvider: searxngUrl ? createSearxngProvider(searxngUrl) : undefined,
+      browserExecutable: browserExecutablePath(request.paths.runtime),
+    },
   }).concat(request.mcp?.tools() ?? []);
   const catalog = await loadAgentCatalog({
     userAgentsDir: request.paths.agents,

@@ -2,7 +2,7 @@
 
 Harness multiagente local-first para o terminal. Roda modelos pequenos na sua GPU (alvo: 4 GB de VRAM) com `llama.cpp` e escala para o Claude Opus só quando precisa.
 
-> Estado: Fases 1 a 5 da `SPEC.md` §18 implementadas. São elas: chat com modelo local, Context Engine com índice híbrido e memória, equipe de agentes com plano e validação, escada local → local forte → Opus com custo visível, web, planilhas CSV e MCP. A Fase 6 (otimização) está em andamento.
+> Estado: Fases 1 a 5 da `SPEC.md` §18 implementadas. São elas: chat com modelo local, Context Engine com índice híbrido e memória, equipe de agentes com plano e validação, escada local → local forte → Opus com custo visível, web (com navegador sem janela), planilhas CSV e XLSX, documentos DOCX e MCP. A Fase 6 (otimização) está em andamento.
 
 ## Requisitos
 
@@ -33,6 +33,8 @@ Testado em Windows 11 + WSL2 (Ubuntu) com GPU NVIDIA. Em Linux nativo, pule o pa
 2. **Ubuntu (WSL):**
    ```bash
    sudo apt update && sudo apt install -y git curl unzip
+   # bibliotecas do navegador sem janela (Ubuntu 24.04; no 22.04 tire o sufixo t64: o sime setup mostra a lista certa)
+   sudo apt install -y libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2
    curl -fsSL https://bun.sh/install | bash   # instala o Bun
    exec $SHELL                                 # recarrega o PATH
    nvidia-smi                                  # deve listar a GPU; se não listar, reveja o driver no Windows
@@ -47,6 +49,7 @@ Testado em Windows 11 + WSL2 (Ubuntu) com GPU NVIDIA. Em Linux nativo, pule o pa
    - Não use o `npm` do Windows dentro do WSL: tudo aqui é com `bun`.
 4. **Setup:**
    - Rode `sime setup`. Ele detecta a GPU e escolhe o modelo e a janela de contexto pela VRAM. Depois baixa o llama.cpp (~200 MB), o modelo (2,7 a 5,7 GB) e o modelo de embeddings (640 MB), confere o SHA-256 de tudo e pede a chave da Anthropic, que só é usada quando o Opus entra.
+   - Por último, instala o navegador sem janela do `web_browse` (Chromium, 131 MB baixados, 291 MB em `~/.sime/runtime/chromium`) e testa se ele abre. Se faltar biblioteca do sistema, o setup não falha: mostra o `sudo apt install -y ...` exato e o resto do sime funciona sem o navegador; instale e rode `sime setup` de novo. Para pular: `sime setup --no-browser`.
    - Para forçar o modelo de 4B, rode `sime setup --model qwen3.5-4b`.
    - Se a internet cair, rode de novo: o setup continua de onde parou.
 5. **Uso:**
@@ -83,13 +86,15 @@ O `sime` sobe o modelo local sozinho e abre o chat. Dentro do chat:
 
 Leitura de arquivos dentro do diretório atual é livre. Escrever arquivo ou rodar comando pede sua aprovação: `s` aprova uma vez, `a` aprova sempre essa ferramenta neste workspace e `n` nega. As regras ficam em `~/.sime/config/permissions.json`, fora do alcance do modelo, e `/permissions` as altera. Escrita fora do workspace e `.env` seguem bloqueados mesmo com `allow`.
 
-Ao abrir, o sime indexa o diretório (código, Markdown e PDF) em segundo plano e mantém o índice atualizado. Cada mensagem recebe os trechos mais relevantes, com `caminho:linha`. O modelo também pode buscar por texto, símbolo e chamadas.
+Ao abrir, o sime indexa o diretório (código, Markdown, PDF e DOCX) em segundo plano e mantém o índice atualizado. Cada mensagem recebe os trechos mais relevantes, com `caminho:linha`. O modelo também pode buscar por texto, símbolo e chamadas.
 
 `sime doctor` confere a instalação. `sime index [pasta]` indexa sem abrir o chat.
 
-## Web e planilhas
+## Web, planilhas e documentos
 
 **Web.** `web_fetch` baixa uma página pública (texto, JSON, Markdown, XML ou PDF) e pede sua aprovação a cada uso, porque o pedido sai da máquina e a URL pode vazar dado. Endereços privados, loopback, link-local e de metadata são bloqueados, inclusive em redirecionamentos (limite de 5 saltos, 15 s e 2 MB). Tudo que vem da web chega ao modelo marcado como dado não confiável. Limitação: entre a checagem do DNS e a conexão há uma janela de rebinding de DNS que o Bun não permite fechar (ADR 0006).
+
+**Navegador.** Página que monta o conteúdo com JavaScript volta quase vazia no `web_fetch`, e a resposta sugere `web_browse`. Ele abre a página num Chromium sem janela, espera até 20 s pelo carregamento (mais até 4 s para a rede acalmar) e devolve o texto, também marcado como não confiável e com aprovação a cada uso. Não pesquisa, só abre a URL. Todo pedido da página (redirects, scripts, iframes) passa por um proxy local com a mesma guarda SSRF, que conecta só no IP aprovado; downloads, WebSocket, imagens e vídeos são bloqueados. O Chromium vem do `sime setup` (ADR 0007); sem ele, `web_browse` responde pedindo o setup. `sime doctor` mostra se o navegador abre.
 
 `web_search` só existe se houver um SearXNG configurado. Sem ele, passe as URLs ao sime. Para subir um SearXNG local com Docker (versão fixa, sem `latest`):
 
@@ -118,9 +123,11 @@ A tag acima era a mais recente em 10/12/2026 em hub.docker.com/r/searxng/searxng
 
 A instância é de confiança: o endereço configurado não passa pela guarda SSRF. Mantenha-a em `127.0.0.1`.
 
-**Planilhas.** `table_summary`, `table_query` e `table_compare` leem CSV e TSV (até 20 MB, dentro do workspace ou das pastas de leitura) sem pedir aprovação. Aceitam separador `,`, `;` ou tab, números `1.234,56` e `1,234.56`, datas `aaaa-mm-dd` e `dd/mm/aaaa`. `table_query` usa `where` no formato `coluna op valor` (`=`, `!=`, `>`, `<`, `>=`, `<=`, `contém`). Para gerar um CSV, o agente usa `write_file`. XLSX ainda não é suportado: exporte como CSV.
+**Planilhas.** `table_summary`, `table_query` e `table_compare` leem CSV, TSV e XLSX (até 20 MB, dentro do workspace ou das pastas de leitura) sem pedir aprovação. Aceitam separador `,`, `;` ou tab, números `1.234,56` e `1,234.56`, datas `aaaa-mm-dd` e `dd/mm/aaaa`. `table_query` usa `where` no formato `coluna op valor` (`=`, `!=`, `>`, `<`, `>=`, `<=`, `contém`). Em XLSX, a primeira aba é lida por padrão; o resultado lista as abas e o parâmetro `sheet` escolhe outra. `.xls` e `.ods` não são suportados: exporte como XLSX ou CSV. Para gerar um CSV, o agente usa `write_file`; para uma planilha, `write_xlsx` (abas com cabeçalho e linhas), que pede aprovação e põe um `'` na frente de texto que começa com `=`, `+`, `-` ou `@`, para nunca virar fórmula.
 
-Agentes novos: `researcher` (pesquisa com fontes por URL), `analyst` (planilhas) e `automator` (scripts testados, nunca agenda nada sem pedido).
+**Documentos.** `read_file` lê `.docx` como texto, e o índice do projeto inclui `.docx`. `write_docx` gera um documento com títulos, parágrafos, listas (com ou sem número) e tabelas, pedindo aprovação como `write_file`.
+
+Agentes novos: `researcher` (pesquisa com fontes por URL), `analyst` (planilhas, gera XLSX e DOCX) e `automator` (scripts testados, nunca agenda nada sem pedido).
 
 ## MCP
 
@@ -166,7 +173,7 @@ Escolhidos pelo setup conforme a VRAM, baixados do Hugging Face com SHA-256 conf
 
 **Janela de contexto.** O setup escolhe a maior janela (16k, 32k ou 64k tokens) cujo cache cabe na VRAM com 1 GB de folga. Cada mil tokens de janela custam ~22 MB de VRAM: o 4B usa 3,2 GB com 16k e 4,3 GB com 64k.
 
-**Janela longa na RAM, sob demanda.** Se a RAM permite (64k com 8 GB, 128k com 16 GB), o setup também configura `longContextTokens`. Quando um passo não cabe na janela normal, o sime recarrega o mesmo modelo com o cache de contexto na RAM (`--no-kv-offload`), em cerca de 4 s, e volta ao modo rápido após 5 min ocioso. Medido no 4B: geração de 75 a 83 tok/s com o cache na GPU e ~20 tok/s com ele na RAM.
+**Janela longa na RAM, sob demanda.** Se a RAM permite (64k com 8 GB, 128k com 16 GB, 256k com 32 GB, a janela nativa do Qwen3.5), o setup também configura `longContextTokens`. Quando um passo não cabe na janela normal, o sime recarrega o mesmo modelo com o cache de contexto na RAM (`--no-kv-offload`), em cerca de 4 s, e volta ao modo rápido após 5 min ocioso. Medido no 4B: geração de 75 a 83 tok/s com o cache na GPU e ~20 tok/s com ele na RAM.
 
 Embeddings da busca: Qwen3-Embedding-0.6B Q8_0 (639 MB). Roda só na CPU abaixo de 6 GB de VRAM, para não disputar memória com o modelo de chat.
 

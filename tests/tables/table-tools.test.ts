@@ -48,15 +48,13 @@ test("table_query e table_compare devolvem o resultado de negócio", async () =>
   expect(compare.output).toContain('total: "200" -> "250"');
 });
 
-test("xlsx devolve o erro claro em pt-BR", async () => {
-  const root = workspaceWith({ "planilha.xlsx": "binário" });
-  const outcome = await registry.execute(
-    "table_summary",
-    { path: "planilha.xlsx" },
-    makeContext(root),
-  );
-  expect(outcome.ok).toBe(false);
-  expect(outcome.output).toContain("XLSX ainda não suportado; exporte como CSV");
+test(".xls e .ods continuam recusados com a saída clara", async () => {
+  const root = workspaceWith({ "antiga.xls": "binário", "livre.ods": "binário" });
+  for (const path of ["antiga.xls", "livre.ods"]) {
+    const outcome = await registry.execute("table_summary", { path }, makeContext(root));
+    expect(outcome.ok).toBe(false);
+    expect(outcome.output).toContain("não suportado; exporte como XLSX ou CSV");
+  }
 });
 
 test("arquivo fora das raízes é recusado como no read_file", async () => {

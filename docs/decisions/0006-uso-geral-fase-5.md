@@ -21,7 +21,7 @@
 
 - **Rebinding de DNS:** entre a checagem do DNS e o connect existe uma janela em que um servidor malicioso pode responder outro IP. O fetch do Bun não permite fixar o IP resolvido, e não contornamos com socket cru. Mitigações que ficam: aprovação do usuário a cada `web_fetch` e revalidação de cada redirect.
 - **Ambiguidade numérica:** `1.234` e `1,234` (um só separador, três dígitos) valem como decimal, não como milhar, porque pt-BR é o caso comum. Com os dois separadores, o último é o decimal.
-- **XLSX e DOCX:** pendentes. Exigem pacote novo e decisão do dono. `.xlsx` devolve "XLSX ainda não suportado; exporte como CSV".
+- **XLSX e DOCX:** pendentes. Exigem pacote novo e decisão do dono. `.xlsx` devolve "XLSX ainda não suportado; exporte como CSV". *Nota (10/12/2026): resolvido no ADR 0007 (leitura e escrita de XLSX e DOCX).*
 - **Busca só via SearXNG:** sem instância configurada não há `web_search`. Outros provedores entram pela porta `SearchProvider` quando o dono decidir.
-- **Páginas com JavaScript:** o fetch lê o HTML entregue pelo servidor; páginas que montam o conteúdo no navegador voltam quase vazias. Navegador de verdade fica para outra decisão.
+- **Páginas com JavaScript:** o fetch lê o HTML entregue pelo servidor; páginas que montam o conteúdo no navegador voltam quase vazias. Navegador de verdade fica para outra decisão. *Nota (10/12/2026): resolvido no ADR 0007 (`web_browse`, Chromium sem janela atrás de um proxy com a guarda SSRF).*
 - **Charset:** só UTF-8 e Latin-1 (windows-1252).

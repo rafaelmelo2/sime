@@ -697,7 +697,7 @@ Concluída em 10/12/2026 (ver `docs/decisions/0003-context-engine-fase-2.md`).
 
 - Discovery.
 - Scanner.
-- Indexação (escopo inicial: código, Markdown e PDF).
+- Indexação (escopo inicial: código, Markdown e PDF; DOCX desde o ADR 0007).
 - Grafo de código interno (Tree-sitter), no estilo do codebase-memory-mcp.
 - Recuperação híbrida.
 - Contexto hierárquico.
@@ -727,7 +727,7 @@ Concluída em 10/12/2026 (ver `docs/decisions/0005-inteligencia-hibrida-fase-4.m
 
 ### Fase 5 — General Purpose
 
-Concluída em 10/12/2026 (ver `docs/decisions/0006-uso-geral-fase-5.md`): web com guarda SSRF e busca via SearXNG, planilhas CSV/TSV, agentes researcher, analyst e automator, e cliente MCP stdio próprio. XLSX e DOCX aguardam decisão sobre pacote.
+Concluída em 10/12/2026 (ver `docs/decisions/0006-uso-geral-fase-5.md`): web com guarda SSRF e busca via SearXNG, planilhas CSV/TSV, agentes researcher, analyst e automator, e cliente MCP stdio próprio. Depois, com os pacotes decididos pelo dono (ver `docs/decisions/0007-documentos-e-navegador.md`): leitura e escrita de XLSX e DOCX, navegador sem janela (`web_browse`, Chromium instalado pelo setup e atrás de um proxy com a guarda SSRF) e janela longa de 256k com 32 GB de RAM.
 
 - Desenvolvimento de software.
 - Documentos.

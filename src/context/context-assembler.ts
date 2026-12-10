@@ -64,7 +64,7 @@ function dropOverlaps(hits: readonly SearchHit[]): SearchHit[] {
 function fenceLanguage(hit: SearchHit): string {
   const { fileKind, path } = hit.chunk;
   if (fileKind === "markdown") return "markdown";
-  if (fileKind === "pdf") return "text";
+  if (fileKind === "pdf" || fileKind === "docx") return "text";
   return languageForPath(path)?.id ?? "";
 }
 

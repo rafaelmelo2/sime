@@ -117,7 +117,9 @@ const CONTEXT_STEPS_TOKENS = [65_536, 32_768, DEFAULT_LOCAL_CONTEXT_TOKENS] as c
 /** O desktop e outros programas também usam a GPU: essa folga não entra na janela. */
 export const VRAM_RESERVE_MIB = 1024;
 const BYTES_PER_GIB = 1024 ** 3;
+/** 262.144 é a janela nativa do Qwen3.5-4B e 9B (`qwen35.context_length` no GGUF); não passamos dela. */
 const LONG_CONTEXT_STEPS = [
+  { minRamGiB: 32, tokens: 262_144 },
   { minRamGiB: 16, tokens: 131_072 },
   { minRamGiB: 8, tokens: 65_536 },
 ] as const;
@@ -136,10 +138,16 @@ export function selectContextTokens(model: CatalogModel, maxVramMiB: number): nu
   return fits ?? DEFAULT_LOCAL_CONTEXT_TOKENS;
 }
 
+/**
+ * Máquina de "16 GB" informa ~15,6 GiB (memória reservada pelo kernel e pelo
+ * firmware): o degrau aceita até 10% abaixo do valor nominal.
+ */
+const RAM_STEP_TOLERANCE = 0.9;
+
 /** Janela do modo longo (KV na RAM) pela RAM total; undefined = a máquina não comporta. */
 export function selectLongContextTokens(ramBytes: number): number | undefined {
   const ramGiB = ramBytes / BYTES_PER_GIB;
-  return LONG_CONTEXT_STEPS.find((step) => ramGiB >= step.minRamGiB)?.tokens;
+  return LONG_CONTEXT_STEPS.find((step) => ramGiB >= step.minRamGiB * RAM_STEP_TOLERANCE)?.tokens;
 }
 
 function driverMajor(driverVersion: string): number {

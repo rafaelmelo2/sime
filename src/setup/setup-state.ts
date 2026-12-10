@@ -19,6 +19,7 @@ export const SETUP_STEPS = [
   "knowledge",
   "config",
   "smoke",
+  "browser",
 ] as const;
 export const SetupStepSchema = z.enum(SETUP_STEPS);
 export type SetupStep = z.infer<typeof SetupStepSchema>;

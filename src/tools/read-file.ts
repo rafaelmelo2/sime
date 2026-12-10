@@ -1,5 +1,7 @@
 import { statSync } from "node:fs";
+import { extname } from "node:path";
 import { z } from "zod";
+import { extractDocxText } from "../context/docx-extract.ts";
 import { authorizeRead } from "../permissions/path-guard.ts";
 import { MAX_LINE_CHARS, MAX_READ_BYTES, MAX_READ_FILE_SIZE, MAX_READ_LINES } from "./limits.ts";
 import { defineTool } from "./registry.ts";
@@ -40,7 +42,7 @@ export function formatFileWindow(content: string, offset = 1, limit = MAX_READ_L
 export const readFileTool = defineTool({
   name: "read_file",
   description:
-    "Lê um arquivo de texto e devolve as linhas numeradas. Use offset e limit para arquivos grandes.",
+    "Lê um arquivo de texto e devolve as linhas numeradas. Em .docx devolve o texto do documento. Use offset e limit para arquivos grandes.",
   risk: "read",
   inputSchema: InputSchema,
   describeCall: (input) => `Ler ${input.path}`,
@@ -52,6 +54,10 @@ export const readFileTool = defineTool({
         ok: false,
         output: `Arquivo grande demais (${size} bytes; máximo ${MAX_READ_FILE_SIZE}). Use search_text.`,
       };
+    }
+    if (extname(path).toLowerCase() === ".docx") {
+      const text = await extractDocxText(await Bun.file(path).bytes());
+      return { ok: true, output: formatFileWindow(text, input.offset, input.limit) };
     }
     const content = await Bun.file(path).text();
     if (content.includes("\0")) return { ok: false, output: `"${input.path}" parece binário.` };

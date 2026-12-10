@@ -4,6 +4,7 @@ import type { SimePaths } from "../config/paths.ts";
 import type { LocalModelConfig, RuntimeVariant, SimeConfig } from "../config/schema.ts";
 import { loadCredentials, saveConfig, saveCredentials } from "../config/store.ts";
 import { ensureVectorExtension } from "../context/vector-extension.ts";
+import { type BrowserStatus, ensureBrowser } from "./browser-step.ts";
 import {
   findCatalogModel,
   modelUrl,
@@ -32,12 +33,13 @@ export type SetupDeps = Readonly<{
   validateAnthropicKey: (key: string) => Promise<boolean>;
   promptSecret: (question: string) => Promise<string>;
   ensureVectorExtension: (runtimeDir: string) => Promise<string>;
+  ensureBrowser: (paths: SimePaths, report: SetupReporter) => Promise<BrowserStatus>;
 }>;
 
 export type SetupRequest = Readonly<{
   paths: SimePaths;
   env: Record<string, string | undefined>;
-  options: Readonly<{ model?: string; strongModel?: string }>;
+  options: Readonly<{ model?: string; strongModel?: string; noBrowser?: boolean }>;
   report: SetupReporter;
   smokeTest: SmokeTest;
   deps?: Partial<SetupDeps>;
@@ -57,6 +59,7 @@ const DEFAULT_DEPS: SetupDeps = {
   validateAnthropicKey: (key) => validateAnthropicKey(key),
   promptSecret,
   ensureVectorExtension,
+  ensureBrowser: (paths, report) => ensureBrowser(paths, report),
 };
 const MAX_KEY_ATTEMPTS = 3;
 const BYTES_PER_GIB = 1024 ** 3;
@@ -231,6 +234,23 @@ async function runSmokeTest(context: SetupContext): Promise<void> {
   context.request.report("Teste de funcionamento passou.");
 }
 
+/**
+ * Navegador do `web_browse` (opcional): por último, para nunca atrasar o resto.
+ * Só fica "concluída" quando o Chromium abriu; senão o próximo `sime setup` tenta de novo.
+ */
+async function setupBrowser(context: SetupContext): Promise<void> {
+  const { report, options, paths } = context.request;
+  if (context.state.completed.includes("browser")) return report('Etapa "browser" já concluída.');
+  if (options.noBrowser) {
+    return report(
+      "Navegador pulado (--no-browser): web_browse fica indisponível até rodar sime setup.",
+    );
+  }
+  const status = await context.deps.ensureBrowser(paths, report);
+  if (status === "ready")
+    await persist(context, { completed: [...context.state.completed, "browser"] });
+}
+
 /** Mudar o modelo por --model invalida a escolha e o download já registrados. */
 function dropStaleModelSteps(state: SetupState, requestedModel?: string): SetupState {
   if (!requestedModel || state.localModel?.id === requestedModel) return state;
@@ -278,5 +298,6 @@ export async function runSetup(request: SetupRequest): Promise<SimeConfig> {
   await runStep(context, "knowledge", () => createKnowledgeBase(context));
   await runStep(context, "config", () => writeConfig(context));
   await runStep(context, "smoke", () => runSmokeTest(context));
+  await setupBrowser(context);
   return buildConfig(context.state);
 }

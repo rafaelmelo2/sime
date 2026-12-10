@@ -101,15 +101,26 @@ test("janela pela VRAM: maior que cabe com a reserva, nunca abaixo de 16k", () =
   expect(selectContextTokens(model, 0)).toBe(16_384);
 });
 
-test("janela longa pela RAM total: 16 GB 128k, 8 GB 64k, menos disso nada", () => {
-  expect(selectLongContextTokens(32 * GIB)).toBe(131_072);
+test("janela longa pela RAM total: 32 GB 256k, 16 GB 128k, 8 GB 64k, menos disso nada", () => {
+  expect(selectLongContextTokens(64 * GIB)).toBe(262_144);
+  expect(selectLongContextTokens(32 * GIB)).toBe(262_144);
+  expect(selectLongContextTokens(28 * GIB)).toBe(131_072);
+  // regressão: 16 GB nominais aparecem como ~15,6 GiB e precisam ganhar 128k
+  expect(selectLongContextTokens(16_771_723_264)).toBe(131_072);
+  expect(selectLongContextTokens(14 * GIB)).toBe(65_536);
+  expect(selectLongContextTokens(16 * GIB)).toBe(131_072);
   expect(selectLongContextTokens(8 * GIB)).toBe(65_536);
   expect(selectLongContextTokens(4 * GIB)).toBeUndefined();
 });
 
-test("setup: 12 GB de VRAM fica com 64k e longo de 128k", () => {
-  const config = selectLocalModel(hardwareWith([gpu(12288)], 32 * GIB), "qwen3.5-4b");
+test("setup: 12 GB de VRAM e 16 GB de RAM ficam com 64k e longo de 128k", () => {
+  const config = selectLocalModel(hardwareWith([gpu(12288)], 16 * GIB), "qwen3.5-4b");
   expect(config).toMatchObject({ contextTokens: 65_536, longContextTokens: 131_072 });
+});
+
+test("setup: 32 GB de RAM ganham o longo de 256k, a janela nativa do modelo", () => {
+  const config = selectLocalModel(hardwareWith([gpu(12288)], 32 * GIB), "qwen3.5-4b");
+  expect(config).toMatchObject({ contextTokens: 65_536, longContextTokens: 262_144 });
 });
 
 test("setup: 4 GB de VRAM e 8 GB de RAM ficam com 16k e longo de 64k", () => {

@@ -146,6 +146,17 @@ async function resolveAddresses(host: string, lookup: HostLookup): Promise<reado
  * o IP resolvido e não contornamos com socket cru (ADR 0006).
  */
 export async function assertPublicUrl(url: URL, lookup: HostLookup = defaultLookup): Promise<void> {
+  await resolvePublicAddresses(url, lookup);
+}
+
+/**
+ * Mesma checagem de `assertPublicUrl`, devolvendo os endereços aprovados. Quem
+ * conecta direto num deles (o proxy do navegador) fecha a janela de rebinding.
+ */
+export async function resolvePublicAddresses(
+  url: URL,
+  lookup: HostLookup = defaultLookup,
+): Promise<readonly string[]> {
   if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
     throw new SsrfBlockedError(
       `Protocolo não permitido: recebi "${url.protocol}"; só http: e https:.`,
@@ -160,4 +171,5 @@ export async function assertPublicUrl(url: URL, lookup: HostLookup = defaultLook
       `Endereço bloqueado: "${host}" aponta para ${blocked ?? "nenhum endereço"} (rede interna ou reservada).`,
     );
   }
+  return addresses;
 }

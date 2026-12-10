@@ -1,4 +1,5 @@
 import type { CodeParser } from "./code-parser.ts";
+import { extractDocx } from "./docx-extract.ts";
 import { languageForId } from "./languages.ts";
 import { chunkMarkdown } from "./markdown-chunker.ts";
 import { extractPdf } from "./pdf-extract.ts";
@@ -28,6 +29,7 @@ export async function extractFile(
   try {
     if (file.kind === "markdown") return chunkMarkdown(await Bun.file(absolutePath).text());
     if (file.kind === "pdf") return await extractPdf(await Bun.file(absolutePath).bytes());
+    if (file.kind === "docx") return await extractDocx(await Bun.file(absolutePath).bytes());
     return await extractCode(file, absolutePath, parser);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

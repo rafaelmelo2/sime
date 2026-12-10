@@ -3,14 +3,14 @@
  * fonte: caminho relativo ao workspace, hash do arquivo e posição (§7.3).
  */
 
-/** Escopo da Fase 2 decidido pelo dono: só código, Markdown e PDF. */
-export type FileKind = "code" | "markdown" | "pdf";
+/** Escopo da Fase 2 decidido pelo dono (código, Markdown e PDF), mais DOCX desde o ADR 0007. */
+export type FileKind = "code" | "markdown" | "pdf" | "docx";
 
 export type DiscoveredFile = Readonly<{
   /** Caminho relativo à raiz do workspace, com `/` como separador. */
   path: string;
   kind: FileKind;
-  /** Id da linguagem Tree-sitter (ex.: "typescript"); ausente em Markdown e PDF. */
+  /** Id da linguagem Tree-sitter (ex.: "typescript"); ausente em Markdown, PDF e DOCX. */
   language?: string;
   sizeBytes: number;
   mtimeMs: number;

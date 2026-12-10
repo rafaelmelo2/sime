@@ -1,6 +1,7 @@
 import type { ContextEngine } from "../context/engine-types.ts";
 import type { MemoryStore } from "../memory/types.ts";
 import { createContextTools } from "./context-tools.ts";
+import { DOCUMENT_WRITE_TOOLS } from "./document-write-tools.ts";
 import { editFileTool } from "./edit-file.ts";
 import { listDirTool } from "./list-dir.ts";
 import { createMemoryTools, type MemoryToolsOptions } from "./memory-tools.ts";
@@ -35,12 +36,13 @@ export type SessionToolRegistryOptions = Readonly<{
   web?: WebToolsOptions;
 }>;
 
-/** Ferramentas padrão, planilhas e web, mais as de contexto e memória quando o motor e o banco existem. */
+/** Ferramentas padrão, planilhas, documentos e web, mais as de contexto e memória quando o motor e o banco existem. */
 export function createSessionTools(options: SessionToolRegistryOptions): RegisteredTool[] {
   const { engine, memory, workspace, getSessionId, onMemoryChanged, web } = options;
   return [
     ...DEFAULT_TOOLS,
     ...TABLE_TOOLS,
+    ...DOCUMENT_WRITE_TOOLS,
     ...createWebTools(web ?? {}),
     ...(engine ? createContextTools(engine) : []),
     ...(memory ? createMemoryTools({ memory, workspace, getSessionId, onMemoryChanged }) : []),

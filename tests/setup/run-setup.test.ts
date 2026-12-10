@@ -42,6 +42,10 @@ function makeDeps(overrides: Partial<SetupDeps> = {}): SetupDeps {
       count("vector");
       return "/fake/vec0.so";
     },
+    ensureBrowser: async () => {
+      count("browser");
+      return "ready";
+    },
     ...overrides,
   };
 }
@@ -111,7 +115,7 @@ test("retoma após falha no smoke sem refazer runtime nem download", async () =>
     ),
   ).rejects.toThrow("smoke falhou");
   await runSetup(request(async () => {}, deps));
-  expect(calls).toEqual({ runtime: 1, download: 2, vector: 1 });
+  expect(calls).toEqual({ runtime: 1, download: 2, vector: 1, browser: 1 });
 });
 
 test("--model força o modelo e invalida download anterior", async () => {
@@ -169,4 +173,23 @@ test("--strong-model força o 9B mesmo sem VRAM e a etapa é retomável", async 
   const before = calls.download;
   await runSetup(request(async () => {}, deps, undefined, "qwen3.5-9b"));
   expect(calls.download).toBe(before);
+});
+
+test("navegador: pronto conclui a etapa; faltando biblioteca não derruba o setup e tenta de novo", async () => {
+  const missing = makeDeps({ ensureBrowser: async () => "missing-libraries" });
+  const config = await runSetup(request(async () => {}, missing));
+  expect(config.localModel.id).toBe("qwen3.5-9b");
+  expect((await loadSetupState(paths)).completed).not.toContain("browser");
+  await runSetup(request(async () => {}, makeDeps()));
+  expect(calls.browser).toBe(1);
+  expect((await loadSetupState(paths)).completed).toContain("browser");
+  await runSetup(request(async () => {}, makeDeps()));
+  expect(calls.browser).toBe(1);
+});
+
+test("--no-browser pula a etapa sem marcar como concluída", async () => {
+  await runSetup({ ...request(async () => {}, makeDeps()), options: { noBrowser: true } });
+  expect(calls.browser).toBeUndefined();
+  expect(lines.some((line) => line.includes("--no-browser"))).toBe(true);
+  expect((await loadSetupState(paths)).completed).not.toContain("browser");
 });
