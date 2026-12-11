@@ -4,6 +4,7 @@ import type { SimeEvent } from "../events/types.ts";
 import type { Harness } from "../harness/types.ts";
 import { App } from "./App.tsx";
 import { splitKeyChunk } from "./key-chunks.ts";
+import { launchOptions } from "./launch.ts";
 import { bottomRows } from "./layout/bottom-rows.ts";
 import { EMPTY_ROW } from "./layout/rows.ts";
 import { RowLine } from "./row-line.tsx";
@@ -56,6 +57,7 @@ export function ChatRoot({ start, mouse }: RootProps): ReactNode {
         initialEvents={initialEvents}
         initialInput={boot.typed.text}
         initialQueue={boot.typed.queued}
+        {...launchOptions()}
       />
     );
   }

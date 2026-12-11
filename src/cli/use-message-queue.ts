@@ -4,7 +4,7 @@ import { EMPTY_QUEUE, type QueueAction, queueStep } from "./message-queue.ts";
 export type MessageQueue = Readonly<{
   waiting: readonly string[];
   isSending: boolean;
-  submit: (text: string, isBusy: boolean) => void;
+  submit: (text: string, isBusy: boolean, front?: boolean) => void;
   /** Esvazia a fila e devolve o texto dela (nulo se estava vazia). */
   recall: () => string | null;
   /** Turno acabou sem ter saído daqui (ex.: outro caminho): tenta mandar a próxima. */
@@ -31,7 +31,7 @@ export function useMessageQueue(send: (text: string) => Promise<void>): MessageQ
   return {
     waiting: state.current.waiting,
     isSending: state.current.sending,
-    submit: (text, isBusy) => void apply({ kind: "submit", text, isBusy }),
+    submit: (text, isBusy, front = false) => void apply({ kind: "submit", text, isBusy, front }),
     recall: () => apply({ kind: "recall" }),
     drain: () => {
       if (!state.current.sending && state.current.waiting.length > 0) apply({ kind: "finished" });

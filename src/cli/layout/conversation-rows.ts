@@ -51,7 +51,7 @@ function cachedWelcome(info: WelcomeInfo, columns: number, terminalRows: number)
 function headerRows(item: ScreenItem, input: ConversationInput): Row[] {
   if (item.kind !== "header") return [];
   const info = { ...input.welcome, workspace: item.workspace };
-  if (item.variant === "compact") return compactHeaderRows(info);
+  if (item.variant !== "welcome") return compactHeaderRows(info, item.variant === "resumed");
   return cachedWelcome(info, input.columns, input.terminalRows);
 }
 

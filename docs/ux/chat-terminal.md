@@ -437,3 +437,13 @@ Percorrido com `dist/sime` recém-compilado, em tmux 110x30 (`TERM=xterm-256colo
 - Rodapé: o estado do modelo tem prioridade; a dica ou o aviso da direita encolhe.
 - Ctrl+U apaga do cursor até o início da linha.
 - Saída: "Conversa salva. Para continuar: abra o sime nesta pasta e use /resume 1." (o /resume aceita só a posição; a 1 é a mais recente).
+
+## Pedido do dono depois do teste no Windows Terminal (como o Claude Code)
+
+- Paleta do "/" acima da entrada (filtra, ↑/↓, Tab, Enter, Esc); a abertura diz "/ mostra os comandos".
+- Retomar: `sime --resume <id ou começo>` (abre na pasta da conversa; erro claro se não achar ou se for ambíguo), `sime --resume` e `/resume` abrem a escolha (data, primeira mensagem, número de mensagens; Ctrl+A alterna esta pasta e todas). Leitura em `src/sessions/session-catalog.ts`, sem mexer no registro nem no replay. Saída: "Conversa salva. Para continuar: sime --resume <8 primeiros>".
+- Teclas: o sime pede o protocolo de teclado do kitty (`CSI > 1 u`, desligado na saída). Shift+Enter, Alt+Enter e `\` + Enter quebram a linha; Ctrl+Enter envia agora (a mensagem fura a fila e o turno é interrompido). Ctrl+Backspace (`\x08` no WT; `CSI 127;5u` com kitty), Alt+Backspace e Ctrl+W apagam a palavra. `sime terminal-setup` acrescenta ao `settings.json` do WT atalhos para Shift+Enter (ESC+CR) e Ctrl+Enter (`CSI 13;5u`), com confirmação e backup.
+- Entrada com várias linhas até um terço da janela, ↑/↓ entre linhas antes do histórico.
+- Painel de agentes entre a entrada e o rodapé (nome, o que faz, tempo).
+- Roxo: #7c3aed nas bordas e linhas (3,4:1 sobre #0c0c0c) e #8b5cf6 no texto (4,6:1).
+- Largura: no pty o quadro ocupa todas as colunas, inclusive depois de redimensionar; o rodapé agora encosta na última coluna.

@@ -9,6 +9,12 @@ export const HIDE_CURSOR = "\x1b[?25l";
 /** Colar entre colchetes: o terminal marca o texto colado com ESC[200~ e ESC[201~. */
 export const PASTE_ON = "\x1b[?2004h";
 export const PASTE_OFF = "\x1b[?2004l";
+/**
+ * Protocolo de teclado do kitty, nível 1 (desambiguar): Shift+Enter e Ctrl+Enter chegam como
+ * CSI 13;2u e CSI 13;5u em vez do mesmo \r. Terminal que não conhece ignora. `<u` desempilha.
+ */
+export const KITTY_KEYS_ON = "\x1b[>1u";
+export const KITTY_KEYS_OFF = "\x1b[<u";
 
 const RESTORE_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
@@ -35,11 +41,11 @@ export function enterFullScreen(
     // Antes de sair da tela alternativa: quem desenha (o FrameWriter) para de escrever, senão um
     // quadro atrasado cai em posição absoluta na tela normal e apaga o que o shell mostrava.
     onRestore();
-    stdout.write(PASTE_OFF + MOUSE_OFF + LEAVE_ALT_SCREEN + SHOW_CURSOR);
+    stdout.write(KITTY_KEYS_OFF + PASTE_OFF + MOUSE_OFF + LEAVE_ALT_SCREEN + SHOW_CURSOR);
     proc.off("exit", restore);
     for (const signal of RESTORE_SIGNALS) proc.off(signal, restore);
   };
-  stdout.write(ENTER_ALT_SCREEN + MOUSE_ON + PASTE_ON + HIDE_CURSOR);
+  stdout.write(ENTER_ALT_SCREEN + MOUSE_ON + PASTE_ON + KITTY_KEYS_ON + HIDE_CURSOR);
   proc.on("exit", restore);
   for (const signal of RESTORE_SIGNALS) proc.on(signal, restore);
   return restore;

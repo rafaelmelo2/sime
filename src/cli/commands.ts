@@ -16,23 +16,30 @@ const DEFERRED_PHASES: Readonly<Record<string, number>> = {
 
 const MODEL_CHOICES: Readonly<Record<string, ProviderChoice>> = { local: "local", opus: "remote" };
 
+export type CommandInfo = Readonly<{ name: string; description: string }>;
+
+/** Comandos do chat, na ordem da paleta do "/" e do /help. */
+export const COMMAND_LIST: readonly CommandInfo[] = [
+  { name: "/help", description: "lista os comandos" },
+  { name: "/new", description: "nova conversa" },
+  { name: "/resume", description: "escolhe uma conversa para retomar" },
+  { name: "/status", description: "sessão, workspace, provedor, modelo e custo" },
+  { name: "/cost", description: "tokens por provedor e custo da sessão em US$" },
+  { name: "/mcp", description: "servidores MCP e suas ferramentas" },
+  { name: "/model", description: "/model local ou /model opus" },
+  { name: "/context", description: "índice do projeto e trechos da última mensagem; reindex" },
+  { name: "/memory", description: "memórias: add, confirm, edit, forget" },
+  { name: "/agents", description: "agentes disponíveis, com modelo e ferramentas" },
+  { name: "/permissions", description: "decisão por ferramenta: allow, ask, deny, reset" },
+  { name: "/compact", description: "encolhe saídas antigas de ferramenta do histórico" },
+  { name: "/doctor", description: "diagnóstico (rode `sime doctor` no terminal)" },
+  { name: "/setup", description: "reconfigurar (rode `sime setup` no terminal)" },
+  { name: "/exit", description: "encerrar" },
+];
+
 const HELP_TEXT = [
   "Comandos:",
-  "  /help      esta lista",
-  "  /new       nova conversa",
-  "  /resume    lista as sessões; /resume 2 retoma a 2ª",
-  "  /status    sessão, workspace, provedor, modelo e custo",
-  "  /cost      tokens por provedor e custo da sessão em US$",
-  "  /mcp       servidores MCP e suas ferramentas",
-  "  /model     /model local ou /model opus",
-  "  /context   índice do projeto e trechos da última mensagem; /context reindex",
-  "  /memory    lista; add <texto>, confirm <id>, edit <id> <texto>, forget <id>",
-  "  /agents    agentes disponíveis, com modelo, validação, ferramentas e origem",
-  "  /permissions  ferramentas e decisão; allow|ask|deny <ferramenta>; reset [ferramenta]",
-  "  /compact   encolhe saídas antigas de ferramenta do histórico",
-  "  /doctor    diagnóstico (rode `sime doctor` no terminal)",
-  "  /setup     reconfigurar (rode `sime setup` no terminal)",
-  "  /exit      encerrar",
+  ...COMMAND_LIST.map((command) => `  ${command.name.padEnd(12)} ${command.description}`),
   "Em breve: /workspace",
 ].join("\n");
 

@@ -28,5 +28,5 @@ export function footerRight(input: FooterInput): string {
   if (input.hasApproval) return "Esc interrompe o turno";
   if (input.rowsBelow > 0) return `↓ ${input.rowsBelow} linhas abaixo · End volta ao fim`;
   if (input.isBusy) return "Esc interrompe";
-  return `/help comandos · Ctrl+O ${input.expandOutput ? "esconde" : "mostra"} saídas`;
+  return `/ comandos · Ctrl+O ${input.expandOutput ? "esconde" : "mostra"} saídas`;
 }

@@ -99,9 +99,7 @@ describe("caminhos de saída da tela cheia", () => {
     await settle();
     run.stdin.type("\x03");
     // Houve conversa: a frase final diz como voltar, sem o id inteiro.
-    expect(await run.done).toBe(
-      "Conversa salva. Para continuar: abra o sime nesta pasta e use /resume 1.\n",
-    );
+    expect(await run.done).toBe("Conversa salva. Para continuar: sime --resume sess-1\n");
     expect(harness.calls).toContain("shutdown");
     expectNothingDrawnAfterLeaving(run.stdout.raw);
   });

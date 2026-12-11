@@ -84,3 +84,27 @@ export function deleteToLineStart(buffer: InputBuffer): InputBuffer {
   const start = buffer.text.lastIndexOf("\n", buffer.cursor - 1) + 1;
   return { text: buffer.text.slice(0, start) + buffer.text.slice(buffer.cursor), cursor: start };
 }
+
+/** Ctrl+Backspace, Alt+Backspace e Ctrl+W: apaga a palavra (e os espaços) antes do cursor. */
+export function deleteWordBackward(buffer: InputBuffer): InputBuffer {
+  const before = buffer.text.slice(0, buffer.cursor);
+  const match = /(\S+\s*|\s+)$/u.exec(before);
+  const start = match ? before.length - match[0].length : 0;
+  return { text: buffer.text.slice(0, start) + buffer.text.slice(buffer.cursor), cursor: start };
+}
+
+/** Sobe ou desce uma linha lógica mantendo a coluna; nulo quando já está na primeira/última. */
+export function moveLine(buffer: InputBuffer, step: -1 | 1): InputBuffer | null {
+  const { text, cursor } = buffer;
+  const start = text.lastIndexOf("\n", cursor - 1) + 1;
+  const column = cursor - start;
+  if (step < 0) {
+    if (start === 0) return null;
+    const previousStart = text.lastIndexOf("\n", start - 2) + 1;
+    return { text, cursor: Math.min(previousStart + column, start - 1) };
+  }
+  const end = text.indexOf("\n", cursor);
+  if (end < 0) return null;
+  const nextEnd = text.indexOf("\n", end + 1);
+  return { text, cursor: Math.min(end + 1 + column, nextEnd < 0 ? text.length : nextEnd) };
+}

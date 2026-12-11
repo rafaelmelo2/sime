@@ -1,7 +1,7 @@
 import { DENIED_BY_POLICY_OUTPUT, USER_DENIED_OUTPUT_PREFIX } from "../../tools/registry.ts";
 import { formatErrorMessage } from "../error-format.ts";
 import type { PendingTool, ScreenItem } from "../screen-state.ts";
-import { ACCENT_COLOR, MUTED_COLOR, WARNING_COLOR } from "../theme.ts";
+import { ACCENT_TEXT_COLOR, MUTED_COLOR, WARNING_COLOR } from "../theme.ts";
 import { truncate } from "../tool-format.ts";
 import { inlineRuns, markdownRows, wrapWithPrefix } from "./markdown-rows.ts";
 import { EMPTY_ROW, type Row, type Run, type Style } from "./rows.ts";
@@ -10,12 +10,12 @@ const OUTPUT_MAX_LINES = 8;
 const BODY_INDENT = 2;
 const MUTED: Style = { color: MUTED_COLOR };
 const DIM: Style = { dim: true };
-const ACCENT: Style = { color: ACCENT_COLOR };
+const ACCENT: Style = { color: ACCENT_TEXT_COLOR };
 const OK: Style = { color: "green" };
 const FAIL: Style = { color: "red" };
 const WARN: Style = { color: WARNING_COLOR };
 const ERROR_TITLE: Style = { color: "red", bold: true };
-const PLAN_TITLE: Style = { color: ACCENT_COLOR, bold: true };
+const PLAN_TITLE: Style = { color: ACCENT_TEXT_COLOR, bold: true };
 
 const MARK_STYLES: Readonly<Record<string, Style>> = { "✓": OK, "✗": FAIL, "…": WARN, "→": ACCENT };
 const PLAN_MARK_PATTERN = /^\s*\d+\.\s(\S)/;

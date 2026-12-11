@@ -6,6 +6,7 @@ import {
   finishedTurnSummary,
   reduceActivity,
 } from "./activity-state.ts";
+import { type RunningAgent, reduceAgents } from "./agent-panel.ts";
 import {
   createScreenState,
   reduceScreen,
@@ -21,6 +22,7 @@ export type ChatState = Readonly<{
   screen: ScreenState;
   activity: ActivityState;
   status: HarnessStatus;
+  agents: readonly RunningAgent[];
 }>;
 
 export type ChatAction =
@@ -29,7 +31,7 @@ export type ChatAction =
   | Readonly<{ kind: "status"; status: HarnessStatus }>;
 
 export function createChatState(status: HarnessStatus): ChatState {
-  return { screen: createScreenState(), activity: createActivityState(), status };
+  return { screen: createScreenState(), activity: createActivityState(), status, agents: [] };
 }
 
 export function reduceChat(state: ChatState, action: ChatAction): ChatState {
@@ -39,5 +41,10 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
   const summary = finishedTurnSummary(state.activity, event, at);
   let screen = reduceScreen(state.screen, { kind: "event", event });
   if (summary) screen = reduceScreen(screen, { kind: "summary", text: summary });
-  return { screen, activity: reduceActivity(state.activity, event, at), status: action.status };
+  return {
+    screen,
+    activity: reduceActivity(state.activity, event, at),
+    status: action.status,
+    agents: reduceAgents(state.agents, event, at),
+  };
 }

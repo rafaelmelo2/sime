@@ -1,4 +1,5 @@
 import { render } from "ink";
+import { shortSessionId } from "../sessions/session-catalog.ts";
 import { type ChatBoot, ChatRoot } from "./chat-root.tsx";
 import { runPlainChat } from "./plain-chat.ts";
 import { FrameWriter, type TerminalOutput } from "./terminal/frame-writer.ts";
@@ -23,13 +24,10 @@ export function fullScreenInkOptions(output: TerminalOutput, stdin: NodeJS.ReadS
   return { options, close: () => writer.close(), dispose: () => writer.dispose() };
 }
 
-/**
- * Frase que fica na tela normal depois de sair; sem mensagem nenhuma, não há o que retomar.
- * O /resume aceita a posição na lista (a mais recente é a 1), que é mais curta que o id.
- */
-export function exitSummary(hadMessages: boolean): string {
+/** Frase que fica na tela normal depois de sair; sem mensagem nenhuma, não há o que retomar. */
+export function exitSummary(sessionId: string, hadMessages: boolean): string {
   if (!hadMessages) return "";
-  return "Conversa salva. Para continuar: abra o sime nesta pasta e use /resume 1.\n";
+  return `Conversa salva. Para continuar: sime --resume ${shortSessionId(sessionId)}\n`;
 }
 
 /** O que a tela cheia usa do processo; nos testes, um falso. */
@@ -56,10 +54,15 @@ export async function runFullScreen(
 ): Promise<string> {
   const { stdin, stdout, proc } = deps;
   let hadMessages = false;
+  let sessionId = "";
   const watched = async (): Promise<ChatBoot> => {
     const boot = await start();
+    sessionId = boot.harness.getStatus().sessionId;
     boot.harness.bus.onAny((event) => {
       if (event.type === "user.message") hadMessages = true;
+      if (event.type === "session.created" || event.type === "session.resumed") {
+        sessionId = event.sessionId;
+      }
     });
     return boot;
   };
@@ -87,7 +90,7 @@ export async function runFullScreen(
     restore();
     ink.dispose();
   }
-  return exitSummary(hadMessages);
+  return exitSummary(sessionId, hadMessages);
 }
 
 /**

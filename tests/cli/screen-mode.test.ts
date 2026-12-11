@@ -3,6 +3,8 @@ import {
   ENTER_ALT_SCREEN,
   enterFullScreen,
   HIDE_CURSOR,
+  KITTY_KEYS_OFF,
+  KITTY_KEYS_ON,
   LEAVE_ALT_SCREEN,
   MOUSE_OFF,
   MOUSE_ON,
@@ -33,13 +35,15 @@ describe("tela cheia", () => {
     const restore = enterFullScreen({ write: (text) => written.push(text) }, proc, () => {
       restored += 1;
     });
-    expect(written[0]).toBe(ENTER_ALT_SCREEN + MOUSE_ON + PASTE_ON + HIDE_CURSOR);
+    expect(written[0]).toBe(ENTER_ALT_SCREEN + MOUSE_ON + PASTE_ON + KITTY_KEYS_ON + HIDE_CURSOR);
     proc.fire("SIGTERM");
     restore();
     proc.fire("exit");
     expect(restored).toBe(1);
     expect(written).toHaveLength(2);
-    expect(written[1]?.startsWith(PASTE_OFF + MOUSE_OFF + LEAVE_ALT_SCREEN)).toBe(true);
+    expect(written[1]?.startsWith(KITTY_KEYS_OFF + PASTE_OFF + MOUSE_OFF + LEAVE_ALT_SCREEN)).toBe(
+      true,
+    );
     expect([...proc.listeners.values()].every((set) => set.size === 0)).toBe(true);
   });
 });

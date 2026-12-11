@@ -4,7 +4,7 @@ import {
   parseInline,
   parseMarkdown,
 } from "../markdown-parse.ts";
-import { ACCENT_COLOR, CODE_COLOR, MUTED_COLOR } from "../theme.ts";
+import { ACCENT_TEXT_COLOR, CODE_COLOR, MUTED_COLOR } from "../theme.ts";
 import {
   decorativeRow,
   EMPTY_ROW,
@@ -18,9 +18,9 @@ import {
 const BOLD: Style = { bold: true };
 const ITALIC: Style = { italic: true };
 const CODE: Style = { color: CODE_COLOR };
-const HEADING: Style = { bold: true, color: ACCENT_COLOR };
-const HEADING_MAIN: Style = { bold: true, underline: true, color: ACCENT_COLOR };
-const MARKER: Style = { color: ACCENT_COLOR };
+const HEADING: Style = { bold: true, color: ACCENT_TEXT_COLOR };
+const HEADING_MAIN: Style = { bold: true, underline: true, color: ACCENT_TEXT_COLOR };
+const MARKER: Style = { color: ACCENT_TEXT_COLOR };
 const GUTTER: Style = { color: MUTED_COLOR };
 const LANGUAGE: Style = { color: MUTED_COLOR, bold: true };
 const CODE_GUTTER = "│ ";

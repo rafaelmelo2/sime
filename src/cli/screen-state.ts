@@ -11,7 +11,7 @@ import {
 } from "./agent-format.ts";
 import { formatToolCall, OUTPUT_MAX_LENGTH, truncate } from "./tool-format.ts";
 
-export type HeaderVariant = "welcome" | "compact";
+export type HeaderVariant = "welcome" | "compact" | "resumed";
 
 /** `summary`: linha discreta de fim de turno ("Pronto em 38s"). */
 export type TextKind = "user" | "assistant" | "notice" | "error" | "agent" | "plan" | "summary";

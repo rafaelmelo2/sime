@@ -10,7 +10,8 @@ export type QueueState = Readonly<{
 }>;
 
 export type QueueAction =
-  | Readonly<{ kind: "submit"; text: string; isBusy: boolean }>
+  /** `front`: Ctrl+Enter, a mensagem fura a fila (o turno atual é interrompido à parte). */
+  | Readonly<{ kind: "submit"; text: string; isBusy: boolean; front?: boolean }>
   /** O `sendUserMessage` em andamento terminou (turno concluído, cancelado ou com erro). */
   | Readonly<{ kind: "finished" }>
   /** Esc: as mensagens na fila voltam para a entrada, para a pessoa revisar. */
@@ -34,7 +35,10 @@ export function queueStep(state: QueueState, action: QueueAction): QueueStep {
   switch (action.kind) {
     case "submit":
       if (state.sending || action.isBusy || state.waiting.length > 0) {
-        return step({ ...state, waiting: [...state.waiting, action.text] });
+        const waiting = action.front
+          ? [action.text, ...state.waiting]
+          : [...state.waiting, action.text];
+        return step({ ...state, waiting });
       }
       return step({ ...state, sending: true }, action.text);
     case "finished": {

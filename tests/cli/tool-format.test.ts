@@ -80,7 +80,7 @@ describe("rodapé", () => {
   });
 
   test("a dica da direita segue o momento, e o aviso passageiro vence", () => {
-    expect(footerRight(base)).toBe("/help comandos · Ctrl+O mostra saídas");
+    expect(footerRight(base)).toBe("/ comandos · Ctrl+O mostra saídas");
     expect(footerRight({ ...base, isBusy: true })).toBe("Esc interrompe");
     expect(footerRight({ ...base, isBusy: true, rowsBelow: 12 })).toContain("12 linhas abaixo");
     expect(footerRight({ ...base, hasApproval: true })).toBe("Esc interrompe o turno");

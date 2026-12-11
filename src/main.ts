@@ -1,12 +1,21 @@
 #!/usr/bin/env bun
+import { existsSync } from "node:fs";
 import packageJson from "../package.json" with { type: "json" };
 import { runIndexCommand } from "./app/index-command.ts";
 import { smokeTestLocalModel } from "./app/local-runtime.ts";
 import { runParallelCommand } from "./app/parallel-command.ts";
 import { startChat } from "./app/start-chat.ts";
+import { configureLaunch } from "./cli/launch.ts";
+import { runTerminalSetup } from "./cli/terminal-setup.ts";
 import { resolveSimePaths, type SimePaths } from "./config/paths.ts";
 import type { SimeConfig } from "./config/schema.ts";
 import { loadConfig, loadCredentials } from "./config/store.ts";
+import {
+  type CatalogEntry,
+  openSessionCatalog,
+  type SessionCatalog,
+  shortSessionId,
+} from "./sessions/session-catalog.ts";
 import { runDoctor } from "./setup/doctor.ts";
 import { runSetup } from "./setup/run-setup.ts";
 
@@ -16,6 +25,9 @@ const USAGE = `sime ${packageJson.version}
 
 Uso:
   sime                  abre o chat no diretório atual
+  sime --resume [id]    retoma uma conversa (id completo ou começo dele); sem id, abre a
+                        lista para escolher
+  sime terminal-setup   ensina o Windows Terminal a mandar Shift+Enter e Ctrl+Enter
   sime setup [--model <id>] [--strong-model <id>] [--no-browser]
                         configura hardware, runtime, modelos, chave da Anthropic e navegador
   sime doctor           confere a instalação
@@ -61,8 +73,49 @@ async function indexCommand(paths: SimePaths, workspace: string): Promise<void> 
   await runIndexCommand(paths, config, workspace);
 }
 
+type ResumeRequest = Readonly<{ id: string | null }>;
+
+function describeEntry(entry: CatalogEntry): string {
+  return `  ${shortSessionId(entry.id)}  ${entry.title}  (${entry.workspace})`;
+}
+
+/** Acha a conversa do `--resume <id>` ou explica por que não dá. */
+function resolveResume(catalog: SessionCatalog, id: string): CatalogEntry {
+  const lookup = catalog.find(id);
+  if (lookup.kind === "missing") {
+    throw new Error(
+      `nenhuma conversa com id começando por "${id}". Rode sime --resume para escolher na lista.`,
+    );
+  }
+  if (lookup.kind === "ambiguous") {
+    const options = lookup.matches.map(describeEntry).join("\n");
+    throw new Error(`"${id}" serve para mais de uma conversa; use mais caracteres:\n${options}`);
+  }
+  if (!existsSync(lookup.entry.workspace)) {
+    throw new Error(`a pasta da conversa não existe mais: ${lookup.entry.workspace}`);
+  }
+  return lookup.entry;
+}
+
 /** A chave é obrigatória desde a primeira inicialização (decisão do dono): sem ela, roda o setup. */
-async function chatCommand(paths: SimePaths): Promise<void> {
+async function chatCommand(paths: SimePaths, resume: ResumeRequest | null = null): Promise<void> {
+  const catalog = openSessionCatalog(paths.sessionsDb);
+  try {
+    const entry = resume?.id ? resolveResume(catalog, resume.id) : null;
+    // A conversa retomada abre na pasta dela, como se o sime tivesse sido aberto lá.
+    if (entry) process.chdir(entry.workspace);
+    configureLaunch({
+      catalog,
+      ...(entry ? { resumeId: entry.id } : {}),
+      openResumePicker: resume !== null && resume.id === null,
+    });
+    await openChat(paths);
+  } finally {
+    catalog.close();
+  }
+}
+
+async function openChat(paths: SimePaths): Promise<void> {
   let config = await loadConfig(paths);
   let credentials = await loadCredentials(paths, process.env);
   if (!config || !credentials) {
@@ -90,6 +143,8 @@ async function main(args: readonly string[]): Promise<void> {
   if (command === "doctor") return doctorCommand(paths);
   if (command === "index") return indexCommand(paths, args[1] ?? process.cwd());
   if (command === "parallel") return parallelCommand(paths, args[1]);
+  if (command === "--resume") return chatCommand(paths, { id: args[1]?.trim() || null });
+  if (command === "terminal-setup") return runTerminalSetup();
   if (command !== undefined) throw new Error(`Comando desconhecido: "${command}".\n\n${USAGE}`);
   return chatCommand(paths);
 }

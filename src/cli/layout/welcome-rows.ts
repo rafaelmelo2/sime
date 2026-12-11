@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { ACCENT_COLOR, MUTED_COLOR } from "../theme.ts";
+import { ACCENT_COLOR, ACCENT_TEXT_COLOR, MUTED_COLOR } from "../theme.ts";
 import { truncate } from "../tool-format.ts";
 import { choosePortrait, portraitFor } from "./portrait.ts";
 import { EMPTY_ROW, type Row, type Run, runsWidth, type Style, textWidth } from "./rows.ts";
@@ -13,7 +13,7 @@ export type WelcomeInfo = Readonly<{
 }>;
 
 const BORDER: Style = { color: ACCENT_COLOR };
-const TITLE: Style = { color: ACCENT_COLOR, bold: true };
+const TITLE: Style = { color: ACCENT_TEXT_COLOR, bold: true };
 const DIM: Style = { dim: true };
 const LABEL: Style = { color: MUTED_COLOR };
 const BOLD: Style = { bold: true };
@@ -43,7 +43,7 @@ function textLines(info: WelcomeInfo, full: boolean): Run[][] {
     return [
       title,
       ...facts,
-      [{ text: "/help comandos · Esc interrompe · Ctrl+C duas vezes sai", style: DIM }],
+      [{ text: "/ comandos · Esc interrompe · Ctrl+C duas vezes sai", style: DIM }],
     ];
   return [
     title,
@@ -54,7 +54,7 @@ function textLines(info: WelcomeInfo, full: boolean): Run[][] {
     [{ text: "Para começar", style: BOLD }],
     [{ text: "  Peça algo em linguagem natural" }],
     [{ text: "  /resume continua uma conversa anterior" }],
-    [{ text: "  /help lista os comandos" }],
+    [{ text: "  / mostra os comandos" }],
     [],
     [{ text: "Arraste para selecionar e copiar · roda ou PgUp/PgDn rola", style: DIM }],
     [{ text: "Esc interrompe · Ctrl+C duas vezes sai", style: DIM }],
@@ -115,13 +115,14 @@ export function welcomeRows(info: WelcomeInfo, columns: number, rows: number): R
 }
 
 /** `/new` e `/resume`: uma linha só, sem retrato. */
-export function compactHeaderRows(info: WelcomeInfo): Row[] {
-  const text = `Nova conversa · ${shortenHome(info.workspace)} · ${info.model}`;
+export function compactHeaderRows(info: WelcomeInfo, resumed = false): Row[] {
+  const what = resumed ? "Conversa retomada" : "Nova conversa";
+  const text = `${what} · ${shortenHome(info.workspace)} · ${info.model}`;
   return [
     EMPTY_ROW,
     {
       prefix: [{ text: "  " }],
-      content: [{ text, style: { color: ACCENT_COLOR } }],
+      content: [{ text, style: { color: ACCENT_TEXT_COLOR } }],
       continues: false,
     },
   ];
