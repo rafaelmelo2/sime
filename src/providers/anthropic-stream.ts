@@ -134,6 +134,8 @@ function* handleBlockEvent(
   } else if (event.type === "content_block_delta" && event.delta) {
     if (event.delta.type === "text_delta" && event.delta.text)
       yield { kind: "text", text: event.delta.text };
+    if (event.delta.type === "thinking_delta" && event.delta.thinking)
+      yield { kind: "reasoning_delta", text: event.delta.thinking };
     const block = blocks.get(index);
     if (block) applyDelta(block, event.delta);
   } else if (event.type === "content_block_stop") {

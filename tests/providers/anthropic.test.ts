@@ -191,6 +191,7 @@ describe("raciocínio e laço de ferramentas", () => {
 
   test("captura os blocos e a 2ª requisição os reenvia intactos antes do tool_use", async () => {
     const first = await collect(thinkingProvider.streamChat(request));
+    expect(first).toContainEqual({ kind: "reasoning_delta", text: "pensando" });
     const reasoning = first.flatMap((event) => (event.kind === "reasoning" ? [event.block] : []));
     expect(reasoning).toEqual([
       {

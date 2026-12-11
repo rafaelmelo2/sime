@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import type { SimePaths } from "../config/paths.ts";
 import type { LocalModelConfig, SimeConfig } from "../config/schema.ts";
+import { createEmbeddingGpuEvictor } from "../context/embedding-runtime.ts";
 import { createManagedProvider } from "../models/managed-provider.ts";
 import {
   createModelManager,
@@ -10,6 +11,9 @@ import {
 } from "../models/model-manager.ts";
 import type { ModelProvider } from "../providers/types.ts";
 import { findCatalogModel, requiredMiBFor } from "../setup/catalog.ts";
+import type { RunInstance } from "./run-instance.ts";
+
+const MS_PER_SECOND = 1000;
 
 function toSlotModel(config: LocalModelConfig): SlotModel {
   const catalog = findCatalogModel(config.id);
@@ -19,6 +23,7 @@ function toSlotModel(config: LocalModelConfig): SlotModel {
     gpuLayers: config.gpuLayers,
     requiredMiB: requiredMiBFor(catalog, config.contextTokens),
     totalLayers: catalog.layers,
+    kvMiBPerKiloToken: catalog.kvMiBPerKiloToken,
   };
 }
 
@@ -43,14 +48,27 @@ function longModelEntry(config: LocalModelConfig): { long?: SlotModel } {
   return long ? { long } : {};
 }
 
-/** Cria o Model Manager da config; nada sobe até o primeiro `acquire`. Quem chama é dono do `stop()`. */
+/** Cria o Model Manager da config; nada sobe até o primeiro `acquire`. Quem chama é dono do `release()`. */
 export async function createConfiguredModelManager(
   paths: SimePaths,
   config: SimeConfig,
+  instance: RunInstance,
   onEvent?: (event: ModelEvent) => void,
 ): Promise<ModelManager> {
   await mkdir(paths.logs, { recursive: true });
+  const embeddingOnGpu = config.embedding !== undefined && config.embedding.device !== "cpu";
   return createModelManager({
+    registry: instance.registry,
+    lease: instance.lease,
+    idleUnloadMs: config.localModel.idleUnloadSeconds * MS_PER_SECOND,
+    parallelSlots: config.localModel.parallelSlots,
+    ...(embeddingOnGpu
+      ? {
+          makeRoomForChat: createEmbeddingGpuEvictor(instance.registry, (message) =>
+            onEvent?.({ type: "status", message }),
+          ),
+        }
+      : {}),
     binaryPath: config.runtime.serverBinary,
     modelsDir: paths.models,
     logsDir: paths.logs,

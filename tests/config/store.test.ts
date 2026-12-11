@@ -17,7 +17,14 @@ let paths: SimePaths;
 const config: SimeConfig = {
   version: 1,
   runtime: { build: "b13146", variant: "cpu", serverBinary: "/x/llama-server" },
-  localModel: { id: "qwen3.5-4b", file: "m.gguf", contextTokens: 16384, gpuLayers: 0 },
+  localModel: {
+    id: "qwen3.5-4b",
+    file: "m.gguf",
+    contextTokens: 16384,
+    gpuLayers: 0,
+    idleUnloadSeconds: 30,
+    parallelSlots: 1,
+  },
   remote: { provider: "anthropic", model: "claude-opus-5-5", effort: "high", consent: "ask" },
   permissions: { extraReadRoots: [] },
 };

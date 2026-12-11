@@ -2,7 +2,7 @@ import systemPrompt from "../../prompts/system.md" with { type: "text" };
 import { loadAgentCatalog } from "../agents/catalog.ts";
 import type { SimePaths } from "../config/paths.ts";
 import type { Credentials, SimeConfig } from "../config/schema.ts";
-import { createHarness } from "../harness/create-harness.ts";
+import { createHarness, type ModelLifecycle } from "../harness/create-harness.ts";
 import type { Harness } from "../harness/types.ts";
 import type { McpRuntime } from "../mcp/mcp-runtime.ts";
 import { openPolicyStore } from "../permissions/policy-store.ts";
@@ -39,6 +39,8 @@ export type AssembleRequest = Readonly<{
   sessionStore: SessionStore;
   /** Servidores MCP do usuário (SPEC §18, Fase 5); as ferramentas deles entram como as nativas. */
   mcp?: McpRuntime;
+  /** Fila entre telas e aviso de digitação do Model Manager (ADR 0008). */
+  modelLifecycle?: ModelLifecycle;
 }>;
 
 /**
@@ -98,6 +100,7 @@ export async function assembleHarness(request: AssembleRequest): Promise<Harness
     agents: catalog,
     policy: openPolicyStore(request.paths.permissionsFile),
     mcpServers: () => request.mcp?.servers() ?? [],
+    ...(request.modelLifecycle ? { modelLifecycle: request.modelLifecycle } : {}),
   });
   return harness;
 }

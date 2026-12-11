@@ -96,15 +96,22 @@ export const LOCAL_MODELS: readonly CatalogModel[] = [
 export type EmbeddingCatalogModel = Omit<
   CatalogModel,
   "minVramMiB" | "requiredMiB" | "kvMiBPerKiloToken" | "layers"
->;
+> &
+  Readonly<{
+    /** VRAM do servidor de embedding com todas as camadas na GPU (`-c 4096 -ub 512`). */
+    gpuMiB: number;
+  }>;
 
-/** Modelo de embedding da busca vetorial (SPEC §7); roda em CPU, então não depende de VRAM. */
+/** Modelo de embedding da busca vetorial (SPEC §7); na GPU quando ela passa de 4 GB (ADR 0008). */
 export const EMBEDDING_MODEL: EmbeddingCatalogModel = {
   id: "qwen3-embedding-0.6b",
   repo: "Qwen/Qwen3-Embedding-0.6B-GGUF",
   file: "Qwen3-Embedding-0.6B-Q8_0.gguf",
   bytes: 639_150_592,
   sha256: "06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439",
+  // medido: pico de memory.used indexando 480 trechos reais em lotes de 16 deu 1172 MiB
+  // (GTX 1660 Super, b13146, `-c 4096 -ub 512 -b 512`, ADR 0008)
+  gpuMiB: 1180,
 };
 
 export function modelUrl(model: Pick<CatalogModel, "repo" | "file">): string {
@@ -130,10 +137,17 @@ export function requiredMiBFor(model: CatalogModel, contextTokens: number): numb
   return model.requiredMiB + extraKiloTokens * model.kvMiBPerKiloToken;
 }
 
-/** Maior janela que cabe na VRAM total com a reserva; nunca abaixo de 16k. */
-export function selectContextTokens(model: CatalogModel, maxVramMiB: number): number {
+/**
+ * Maior janela que cabe na VRAM total com a reserva; nunca abaixo de 16k. `sharedMiB` é o que
+ * outro servidor do sime ocupa junto (embeddings na GPU, ADR 0008).
+ */
+export function selectContextTokens(
+  model: CatalogModel,
+  maxVramMiB: number,
+  sharedMiB = 0,
+): number {
   const fits = CONTEXT_STEPS_TOKENS.find(
-    (tokens) => requiredMiBFor(model, tokens) + VRAM_RESERVE_MIB <= maxVramMiB,
+    (tokens) => requiredMiBFor(model, tokens) + VRAM_RESERVE_MIB + sharedMiB <= maxVramMiB,
   );
   return fits ?? DEFAULT_LOCAL_CONTEXT_TOKENS;
 }
@@ -177,7 +191,7 @@ function pickModelForVram(maxVramMiB: number): CatalogModel {
 export function selectLocalModel(hardware: HardwareInfo, overrideId?: string): LocalModelConfig {
   const maxVramMiB = Math.max(0, ...hardware.gpus.map((gpu) => gpu.vramMiB));
   const model = overrideId ? findModel(overrideId) : pickModelForVram(maxVramMiB);
-  const contextTokens = selectContextTokens(model, maxVramMiB);
+  const contextTokens = selectContextTokens(model, maxVramMiB, embeddingVramMiB(maxVramMiB));
   const longContextTokens = selectLongContextTokens(hardware.ramBytes);
   const hasLongMode = longContextTokens !== undefined && longContextTokens > contextTokens;
   return {
@@ -198,7 +212,7 @@ function toLocalConfig(model: CatalogModel, maxVramMiB: number): LocalModelConfi
   return {
     id: model.id,
     file: model.file,
-    contextTokens: selectContextTokens(model, maxVramMiB),
+    contextTokens: selectContextTokens(model, maxVramMiB, embeddingVramMiB(maxVramMiB)),
     gpuLayers: ALL_LAYERS_ON_GPU,
   };
 }
@@ -220,12 +234,20 @@ export function selectStrongModel(
   return isOffered ? toLocalConfig(findModel(STRONG_MODEL_ID), maxVramMiB) : undefined;
 }
 
-/** Abaixo disso, os ~244 MiB do embedding com GPU visível apertam o modelo de chat no alvo de 4 GB. */
-const MIN_VRAM_FOR_EMBEDDING_GPU_ASSIST_MIB = 6000;
+/** Até 4 GB a VRAM é toda do chat: embeddings 100% na CPU (decisão do dono, ADR 0008). */
+const MAX_VRAM_FOR_CPU_EMBEDDING_MIB = 4096;
+
+function deviceForVram(maxVramMiB: number): EmbeddingDevice {
+  return maxVramMiB > MAX_VRAM_FOR_CPU_EMBEDDING_MIB ? "gpu" : "cpu";
+}
 
 export function selectEmbeddingDevice(hardware: HardwareInfo): EmbeddingDevice {
-  const maxVramMiB = Math.max(0, ...hardware.gpus.map((gpu) => gpu.vramMiB));
-  return maxVramMiB >= MIN_VRAM_FOR_EMBEDDING_GPU_ASSIST_MIB ? "gpu-assist" : "cpu";
+  return deviceForVram(Math.max(0, ...hardware.gpus.map((gpu) => gpu.vramMiB)));
+}
+
+/** VRAM que os embeddings ocupam ao lado do chat; a janela do chat desconta isso. */
+function embeddingVramMiB(maxVramMiB: number): number {
+  return deviceForVram(maxVramMiB) === "gpu" ? EMBEDDING_MODEL.gpuMiB : 0;
 }
 
 export function findCatalogModel(id: string): CatalogModel {

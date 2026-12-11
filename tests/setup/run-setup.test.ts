@@ -81,13 +81,25 @@ test("setup completo salva config, credencial 0600 e estado", async () => {
   expect((await loadSetupState(paths)).completed).toContain("smoke");
 });
 
+test("antes de baixar, lista as pastas reais (com SIME_HOME) e o tamanho de cada coisa", async () => {
+  await runSetup(request(async () => {}, makeDeps()));
+  const planStart = lines.indexOf("O sime vai usar estas pastas:");
+  const firstInstall = lines.findIndex((line) => line.startsWith("Instalando llama.cpp"));
+  expect(planStart).toBeGreaterThan(-1);
+  expect(planStart).toBeLessThan(firstInstall);
+  const plan = lines.slice(planStart, firstInstall).join("\n");
+  expect(plan).toContain(join(home, "models", "Qwen3.5-9B-Q4_K_M.gguf"));
+  expect(plan).toContain(join(home, "runtime", "llama.cpp"));
+  expect(plan).toContain(`${paths.config} (poucos KB)`);
+});
+
 test("setup grava embedding na config e prepara o banco de conhecimento", async () => {
   const config = await runSetup(request(async () => {}, makeDeps()));
   expect(config.embedding).toEqual({
     id: "qwen3-embedding-0.6b",
     file: "Qwen3-Embedding-0.6B-Q8_0.gguf",
     // 12 GB de VRAM no hardware falso: sobra espaço para o apoio da GPU.
-    device: "gpu-assist",
+    device: "gpu",
   });
   expect(calls.vector).toBe(1);
   expect((await stat(paths.knowledge)).isDirectory()).toBe(true);

@@ -42,6 +42,11 @@ export function createApprovalBroker(
       pending.set(approvalId, { tool: approval.tool, settle }),
     );
     bus.emit({
+      type: "turn.activity",
+      phase: "waiting-approval",
+      message: `Aguardando sua aprovação para ${approval.tool}`,
+    });
+    bus.emit({
       type: "approval.requested",
       approvalId,
       tool: approval.tool,

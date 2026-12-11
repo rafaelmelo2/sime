@@ -1,6 +1,8 @@
 import type { SimePaths } from "../config/paths.ts";
 import type { SimeConfig } from "../config/schema.ts";
 import { startContextRuntime } from "./context-runtime.ts";
+import { exitOnSignals, once } from "./exit-signals.ts";
+import { openRunInstance } from "./run-instance.ts";
 
 const PROGRESS_STEP = 100;
 
@@ -11,10 +13,12 @@ export async function runIndexCommand(
   workspace: string,
 ): Promise<void> {
   const write = (line: string) => process.stdout.write(`${line}\n`);
+  const instance = openRunInstance(paths);
   const runtime = await startContextRuntime({
     paths,
     config,
     workspace,
+    instance,
     watch: "off",
     onProgress: (progress) => {
       if (progress.processed % PROGRESS_STEP === 0 || progress.phase === "done")
@@ -22,6 +26,12 @@ export async function runIndexCommand(
     },
     onWarning: (message) => write(`aviso: ${message}`),
   });
+  // Ctrl+C no meio da indexação: sem isso o servidor de embedding (destacado) ficaria vivo.
+  const stopAll = once(async () => {
+    instance.close();
+    await runtime.stop();
+  });
+  exitOnSignals(stopAll);
   try {
     for (const message of runtime.warnings) write(`aviso: ${message}`);
     const report = await runtime.engine.reindex();
@@ -34,6 +44,6 @@ export async function runIndexCommand(
     );
     for (const failure of report.failed) write(`falha: ${failure.path}: ${failure.reason}`);
   } finally {
-    await runtime.stop();
+    await stopAll();
   }
 }

@@ -124,6 +124,15 @@ Comandos administrativos deverão estar disponíveis dentro do chat, sem serem o
 
 A interface deverá suportar streaming, Markdown, diffs, logs expansíveis, acompanhamento de agentes, cancelamento e solicitações de aprovação.
 
+A tela do chat ocupa o terminal inteiro (tela alternativa), com a entrada fixa embaixo entre duas linhas e o rodapé abaixo:
+
+- A conversa rola sozinha: roda do mouse, PgUp/PgDn, Home/End. Conteúdo novo só desce a tela quando a pessoa já está no fim; rolada para cima, o rodapé diz quantas linhas há abaixo.
+- Arrastar com o mouse seleciona (a seleção é desenhada pelo sime) e soltar copia o texto lógico, sem bordas, recuos nem quebras de linha criadas pela largura da janela, com "Copiado!" no rodapé. A cópia vai por OSC 52 e, no WSL, também pelo PowerShell (UTF-8).
+- Mensagem enviada durante um turno entra numa fila da tela, aparece marcada "na fila" e sai quando o turno termina; Esc interrompe o turno e devolve a fila para a entrada. O Harness continua recebendo uma mensagem por vez.
+- Uma linha de atividade acima da entrada sempre mostra a fase do turno e os segundos (pensando, carregando modelo, na fila do modelo, executando uma ferramenta, aguardando aprovação). O rodapé mostra o estado do modelo local (pronto, carregando, em repouso). Esses estados passageiros não entram no histórico.
+- A aprovação toma o lugar da entrada. A abertura mostra um painel com o retrato em blocos coloridos quando a janela comporta.
+- Ao sair (inclusive por erro ou sinal), o terminal volta ao normal e fica uma linha com a sessão para `/resume`. Sem terminal (stdin ou stdout redirecionados), o chat roda em modo simples, uma linha por mensagem.
+
 ## 4. Arquitetura
 
 | Componente | Responsabilidade |
@@ -276,6 +285,17 @@ O Model Manager deverá:
 - Selecionar quantizações adequadas.
 
 Em uma GPU de 4 GB (alvo de referência), a execução será inicialmente sequencial, com paralelismo permitido somente quando houver recursos suficientes.
+
+### 6.3. Ciclo de vida implementado
+
+Decidido pelo dono e detalhado em `docs/decisions/0008-ciclo-de-vida-do-modelo.md`:
+
+- **Um servidor de chat por máquina.** Todas as telas do sime usam o mesmo `llama-server`, registrado em `~/.sime/run` (servidor, trava, uma lease por tela e a fila). O servidor sobe destacado do terminal; só a última tela a sair o desliga (Ctrl+C, `/exit`, SIGTERM ou SIGHUP de terminal fechado). Lease, trava e ticket de processo morto são descartados.
+- **Fila justa.** Cada turno local pega um ticket por ordem de chegada; com 1 slot (padrão) só um turno por vez usa o servidor, e a tela que espera mostra a posição.
+- **Paralelismo opcional.** `localModel.parallelSlots` (1 a 4, padrão 1, `sime parallel <n>`) sobe o servidor com `-np N` e `-c` vezes N (cada pedido com a janela inteira). Só é aceito se a VRAM livre (ou a RAM, sem GPU) comporta, com a folga; nunca aumenta sozinho.
+- **Repouso.** Sem turno em andamento e sem digitação por `localModel.idleUnloadSeconds` (padrão 30), o servidor de chat é descarregado. A tela avisa que a pessoa começou a digitar (`Harness.notifyUserActivity`), o que zera o relógio e carrega o modelo em segundo plano.
+- **Janela longa.** O mesmo arquivo recarregado com o KV na RAM quando o passo não cabe na janela normal. A troca vale para todas as telas, por isso só acontece quando nenhuma outra tela está no meio de um turno; enquanto isso, a janela longa já carregada também atende pedidos normais. O provedor de cada tela relê o endereço do servidor antes de cada pedido.
+- **Embeddings.** Servidor também compartilhado entre as telas. Acima de 4 GB de VRAM roda com todas as camadas na GPU e a janela do chat no setup desconta essa VRAM; com 4 GB ou menos, 100% na CPU. O chat tem prioridade: se ele precisa subir e não cabe, os embeddings voltam para a CPU entre lotes, sem perder trabalho.
 
 ## 7. Context Engine
 
@@ -505,7 +525,7 @@ Eventos relevantes:
 - assistant.message
 - memory.updated
 
-Também existem `context.retrieved` (referências do contexto entregue ao modelo, sem o texto dos trechos), `index.progress` (só na tela, não persistido), `approval.resolved`, `turn.cancelled` e `turn.failed`.
+Também existem `context.retrieved` (referências do contexto entregue ao modelo, sem o texto dos trechos), `index.progress` (só na tela, não persistido), `approval.resolved`, `turn.cancelled` e `turn.failed`. Só para a tela, sem persistir: `model.loading` (o modelo local está subindo), `assistant.reasoning.delta` (raciocínio do provedor remoto em streaming; o local roda sem raciocínio) e `turn.activity` (fase do turno: na fila, buscando contexto, aguardando o modelo, raciocinando, escrevendo, executando ferramenta, aguardando aprovação e pronto). `model.loading`, `model.loaded` e `model.unloaded` trazem o motivo legível e também chegam quando outra tela do sime muda o servidor compartilhado.
 
 O registro deverá permitir reconstruir execuções, investigar falhas e retomar sessões.
 
@@ -665,7 +685,8 @@ Estrutura de dados locais:
 ├── memory/
 ├── sessions/
 ├── cache/
-└── logs/
+├── logs/
+└── run/
 ```
 
 ## 18. Roadmap

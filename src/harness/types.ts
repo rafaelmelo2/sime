@@ -35,6 +35,11 @@ export type Harness = Readonly<{
   bus: EventBus;
   sendUserMessage: (text: string) => Promise<void>;
   cancelTurn: () => void;
+  /**
+   * A pessoa começou a digitar (chame a cada tecla; é barato). Zera o relógio de ociosidade
+   * e, com o modelo local em repouso, já começa a carregá-lo em segundo plano (ADR 0008).
+   */
+  notifyUserActivity: () => void;
   /** Contexto de ferramenta sem o sinal, para os subagentes herdarem aprovação e permissões. */
   toolContextBase: () => Omit<ToolContext, "signal">;
   resolveApproval: (approvalId: string, decision: ApprovalDecision) => void;

@@ -26,12 +26,20 @@ test("flags: um slot, -ngl 99 para -1 e só loopback", () => {
   expect(args).toContain("--no-webui");
 });
 
+test("paralelismo: -np N com N janelas inteiras e KV separado por slot", () => {
+  const args = buildServerArgs(
+    { ...base, binaryPath: "x", logFile: "y", parallelSlots: 2 },
+    1234,
+  ).join(" ");
+  expect(args).toContain("-c 32768 -np 2 --no-kv-unified");
+});
+
 test("papel embedding usa --embedding e não usa jinja nem cache-type", () => {
   const args = buildServerArgs(
     { ...base, role: "embedding", binaryPath: "x", logFile: "y" },
     1234,
   ).join(" ");
-  expect(args).toContain("--embedding -ub 2048 -b 2048");
+  expect(args).toContain("--embedding -ub 512 -b 512");
   expect(args).toContain("-np 1");
   expect(args).not.toContain("--jinja");
   expect(args).not.toContain("--cache-type");

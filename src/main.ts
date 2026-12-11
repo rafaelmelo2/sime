@@ -2,6 +2,7 @@
 import packageJson from "../package.json" with { type: "json" };
 import { runIndexCommand } from "./app/index-command.ts";
 import { smokeTestLocalModel } from "./app/local-runtime.ts";
+import { runParallelCommand } from "./app/parallel-command.ts";
 import { startChat } from "./app/start-chat.ts";
 import { resolveSimePaths, type SimePaths } from "./config/paths.ts";
 import type { SimeConfig } from "./config/schema.ts";
@@ -19,6 +20,8 @@ Uso:
                         configura hardware, runtime, modelos, chave da Anthropic e navegador
   sime doctor           confere a instalação
   sime index [pasta]    indexa a pasta (padrão: diretório atual) sem abrir o chat
+  sime parallel <n>     pedidos ao mesmo tempo no modelo local (1 a 4; padrão 1),
+                        só aceito se a VRAM e a RAM livres comportam
   sime --version        mostra a versão`;
 
 function readOption(args: readonly string[], flag: string, example: string): string | undefined {
@@ -71,6 +74,12 @@ async function chatCommand(paths: SimePaths): Promise<void> {
   await startChat({ paths, config, credentials, workspace: process.cwd() });
 }
 
+async function parallelCommand(paths: SimePaths, rawSlots: string | undefined): Promise<void> {
+  const config = await loadConfig(paths);
+  if (!config) throw new Error("sime ainda não configurado; rode: sime setup");
+  process.stdout.write(`${await runParallelCommand(paths, config, rawSlots)}\n`);
+}
+
 async function main(args: readonly string[]): Promise<void> {
   const paths = resolveSimePaths();
   const [command] = args;
@@ -80,6 +89,7 @@ async function main(args: readonly string[]): Promise<void> {
   if (command === "setup") return void (await setupCommand(paths, args.slice(1)));
   if (command === "doctor") return doctorCommand(paths);
   if (command === "index") return indexCommand(paths, args[1] ?? process.cwd());
+  if (command === "parallel") return parallelCommand(paths, args[1]);
   if (command !== undefined) throw new Error(`Comando desconhecido: "${command}".\n\n${USAGE}`);
   return chatCommand(paths);
 }

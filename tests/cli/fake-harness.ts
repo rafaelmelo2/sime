@@ -48,6 +48,7 @@ export function createFakeHarness(): FakeHarness {
       bus.emit({ type: "user.message", text });
     },
     cancelTurn: () => calls.push("cancel"),
+    notifyUserActivity: () => {},
     resolveApproval: (id, decision) => calls.push(`approval:${id}:${decision}`),
     toolContextBase: () => ({
       workspaceRoot: "/tmp/ws",

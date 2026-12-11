@@ -11,9 +11,28 @@ export type SimeEvent =
   | { type: "session.resumed"; sessionId: string; workspace: string }
   | { type: "transcript.replayed"; entries: readonly TranscriptEntry[] }
   | { type: "user.message"; text: string }
-  | { type: "model.loaded"; modelId: string; contextTokens: number }
-  | { type: "model.unloaded"; modelId: string }
+  /**
+   * Ciclo de vida do servidor de chat local (ADR 0008). `mode`: "normal", "longo" ou "forte";
+   * `reason` é legível ("você começou a digitar", "sem uso há 30s", "já carregado por outra tela").
+   * Também chegam quando outra tela do sime carrega ou desliga o servidor compartilhado.
+   */
+  | { type: "model.loading"; modelId: string; contextTokens: number; mode: string; reason: string }
+  | {
+      type: "model.loaded";
+      modelId: string;
+      contextTokens: number;
+      mode?: string;
+      reason?: string;
+    }
+  | { type: "model.unloaded"; modelId: string; reason?: string }
   | { type: "assistant.delta"; text: string }
+  /** Raciocínio do provedor remoto em streaming, só para a tela: não entra no histórico nem no log. */
+  | { type: "assistant.reasoning.delta"; text: string }
+  /**
+   * O que o turno está fazendo agora, para a tela nunca ficar parada sem explicação.
+   * `idle` marca o fim do turno. Não persiste. `agentRunId` presente = passo de subagente.
+   */
+  | { type: "turn.activity"; phase: TurnPhase; message: string; agentRunId?: string }
   | { type: "assistant.message"; text: string; providerId: string }
   /**
    * `agentRunId` presente = chamada feita por um subagente. O replay da conversa
@@ -77,6 +96,16 @@ export type SimeEvent =
     };
 
 export type MemoryAction = "added" | "updated" | "removed";
+
+export type TurnPhase =
+  | "queued"
+  | "retrieving-context"
+  | "waiting-model"
+  | "reasoning"
+  | "responding"
+  | "running-tool"
+  | "waiting-approval"
+  | "idle";
 
 /** Trecho da conversa reexibido na tela ao retomar uma sessão. */
 export type TranscriptEntry = Readonly<{ role: "user" | "assistant"; text: string }>;

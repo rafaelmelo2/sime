@@ -1,23 +1,39 @@
 import { join } from "node:path";
 import type { SimeEvent } from "../events/types.ts";
-import { ALL_GPU_LAYERS, planGpuLayers } from "./gpu-layers.ts";
+import { ALL_GPU_LAYERS, planGpuLayers, SAFETY_MARGIN_MIB } from "./gpu-layers.ts";
+import type { InstanceLease } from "./instance-lease.ts";
 import {
+  defaultCpuThreads,
   type LlamaServer,
   type LlamaServerOptions,
   modelIdFromPath,
   startLlamaServer,
 } from "./llama-server.ts";
+import { parallelRefusal, requiredMiBWithSlots } from "./parallel-slots.ts";
+import type { ProcessIdentity } from "./process-identity.ts";
 import { readAvailableRamMiB } from "./ram-probe.ts";
+import type { RunRegistry, ServerSpec } from "./run-registry.ts";
+import {
+  createSharedServer,
+  type LifecycleEvent,
+  type SharedServer,
+  type StartedServer,
+} from "./shared-server.ts";
+import { createTurnQueue } from "./turn-queue.ts";
 import { readFreeVramMiB } from "./vram-probe.ts";
 
-/** Depois deste tempo sem uso, o modelo forte cede a VRAM de volta ao principal. */
-export const STRONG_IDLE_MS = 5 * 60_000;
-/** Depois deste tempo sem uso, a janela longa (KV na RAM, lenta) volta ao principal. */
-export const LONG_IDLE_MS = 5 * 60_000;
 /** Folga sobre o KV estimado: buffers de computação e o crescimento do processo. */
 const RAM_KV_MARGIN = 1.2;
 const KIB_PER_KILO_TOKEN = 1024;
 const CHAT_SERVER_LOG = "llama-server.log";
+export const DEFAULT_IDLE_UNLOAD_MS = 30_000;
+const CHECK_INTERVAL_MS = 2000;
+const LABEL_BY_SLOT = { primary: "normal", strong: "forte", long: "longo" } as const;
+const LOAD_REASON_BY_SLOT = {
+  primary: "mensagem enviada",
+  strong: "modelo forte pedido",
+  long: "conversa maior que a janela normal",
+} as const;
 
 export type ModelSlot = "primary" | "strong" | "long";
 
@@ -31,11 +47,14 @@ export type SlotModel = Readonly<{
   totalLayers: number;
   /** false mantém o KV na RAM (`--no-kv-offload`); ausente = KV na GPU. */
   kvOffload?: boolean;
-  /** MiB de KV por mil tokens; com `kvOffload: false` serve para conferir a RAM livre antes de subir. */
+  /** MiB de KV por mil tokens: confere a RAM do modo longo e a memória do paralelismo. */
   kvMiBPerKiloToken?: number;
 }>;
 
-export type ModelEvent = Extract<SimeEvent, { type: "model.loaded" | "model.unloaded" }>;
+export type ModelEvent = Extract<
+  SimeEvent,
+  { type: "model.loading" | "model.loaded" | "model.unloaded" | "status" | "turn.activity" }
+>;
 
 export type AcquiredModel = Readonly<{ baseUrl: string; modelId: string }>;
 
@@ -44,45 +63,72 @@ export type ModelManagerOptions = Readonly<{
   modelsDir: string;
   logsDir: string;
   models: Readonly<{ primary: SlotModel; strong?: SlotModel; long?: SlotModel }>;
+  /** Estado compartilhado entre as telas do sime (ADR 0008). */
+  registry: RunRegistry;
+  lease: InstanceLease;
   onEvent?: (event: ModelEvent) => void;
+  /** 0 desliga o descarregamento por ociosidade. */
+  idleUnloadMs?: number;
+  /** Pedidos ao mesmo tempo no modo normal; validado pela memória a cada carga. */
+  parallelSlots?: number;
+  /** Desliga o que disputa a VRAM com o chat (embeddings na GPU) antes de ele subir. */
+  makeRoomForChat?: () => Promise<void>;
   /** Injetáveis para teste. */
   startServer?: (options: LlamaServerOptions) => Promise<LlamaServer>;
   readFreeVram?: () => Promise<number | null>;
   readAvailableRam?: () => Promise<number | null>;
-  strongIdleMs?: number;
-  longIdleMs?: number;
+  now?: () => number;
+  /** Intervalo do relógio de ociosidade e da observação; 0 = só pelo `tick()`. */
+  checkIntervalMs?: number;
+  switchWaitMs?: number;
+  pollMs?: number;
+  threads?: number;
 }>;
 
 export type ModelManager = Readonly<{
-  acquire: (slot: ModelSlot) => Promise<AcquiredModel>;
+  /** Garante o slot carregado (espera carga em andamento) e devolve o endereço atual. */
+  acquire: (slot: ModelSlot, reason?: string) => Promise<AcquiredModel>;
   /** Id que o slot terá quando carregado, sem subir nada. */
   modelIdOf: (slot: ModelSlot) => string;
   contextTokensOf: (slot: ModelSlot) => number;
   hasSlot: (slot: ModelSlot) => boolean;
   /** Motivo pelo qual o slot não sobe agora (hoje: RAM livre curta para o KV longo); null = pode subir. */
   unavailableReason: (slot: ModelSlot) => Promise<string | null>;
-  /** Marca uso recente: adia a volta do slot forte para o principal. */
-  markUsed: () => void;
-  /** Desliga o servidor ativo; um novo `acquire` sobe de novo. */
-  stop: () => Promise<void>;
+  /** Entra na fila justa entre as telas e espera a vez; a função devolvida libera o turno. */
+  beginTurn: (signal?: AbortSignal) => Promise<() => void>;
+  /** Devolve a vez durante uma espera longa (aprovação); a função devolvida volta ao fim da fila. */
+  pauseTurn: () => (signal?: AbortSignal) => Promise<void>;
+  /** A pessoa digitou: zera o relógio de ociosidade e sobe o modelo em segundo plano se estiver desligado. */
+  notifyActivity: () => void;
+  /** Uma volta do relógio: observa mudanças de outras telas e desliga por ociosidade. */
+  tick: () => Promise<void>;
+  /** Saída desta tela: desliga o servidor se nenhuma outra tela do sime estiver aberta. */
   release: () => Promise<void>;
 }>;
 
-type ActiveServer = Readonly<{ slot: ModelSlot; server: LlamaServer; contextTokens: number }>;
+function toModelEvent(event: LifecycleEvent): ModelEvent {
+  if (event.type === "status") return { type: "status", message: event.message };
+  if (event.type === "unloaded")
+    return { type: "model.unloaded", modelId: event.modelId, reason: event.reason };
+  const { spec, reason } = event;
+  const base = { modelId: spec.modelId, contextTokens: spec.contextTokens, mode: spec.label };
+  return event.type === "loading"
+    ? { type: "model.loading", ...base, reason }
+    : { type: "model.loaded", ...base, reason };
+}
 
 export function createModelManager(options: ModelManagerOptions): ModelManager {
   const startServer = options.startServer ?? startLlamaServer;
   const readFreeVram = options.readFreeVram ?? readFreeVramMiB;
   const readAvailableRam = options.readAvailableRam ?? readAvailableRamMiB;
-  const idleMsBySlot = {
-    primary: 0,
-    strong: options.strongIdleMs ?? STRONG_IDLE_MS,
-    long: options.longIdleMs ?? LONG_IDLE_MS,
-  } as const;
-  let active: ActiveServer | undefined;
+  const now = options.now ?? Date.now;
+  const { registry, lease } = options;
+  const parallelSlots = options.parallelSlots ?? 1;
+  const emit = (event: ModelEvent) => options.onEvent?.(event);
   let queue: Promise<unknown> = Promise.resolve();
-  let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastUsedAt = Date.now();
+  /** Abortado no `release`: uma carga em andamento desiste em vez de segurar a saída. */
+  const lifetime = new AbortController();
+  let preloading: Promise<unknown> | undefined;
 
   function modelFor(slot: ModelSlot): SlotModel {
     const model = options.models[slot];
@@ -92,9 +138,142 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
     return model;
   }
 
+  function specFor(slot: ModelSlot): ServerSpec {
+    const model = modelFor(slot);
+    const kvPlace = model.kvOffload === false ? "ram" : "gpu";
+    return {
+      key: `${model.file}|${model.contextTokens}|${kvPlace}`,
+      modelId: modelIdFromPath(model.file),
+      contextTokens: model.contextTokens,
+      label: LABEL_BY_SLOT[slot],
+      slots: 1,
+      gpuLayers: model.gpuLayers,
+      vramMiB: model.requiredMiB,
+    };
+  }
+
+  const slotByKey = new Map<string, ModelSlot>();
+  for (const slot of ["primary", "strong", "long"] as const)
+    if (options.models[slot]) slotByKey.set(specFor(slot).key, slot);
+
+  const turns = createTurnQueue({
+    registry,
+    // Lê o registro mesmo com `hold`: durante uma troca o número de slots não muda.
+    slots: () => {
+      const record = shared.record();
+      return record?.status === "running" ? record.spec.slots : 1;
+    },
+    onWait: (position) =>
+      emit({
+        type: "turn.activity",
+        phase: "queued",
+        message: `Na fila: ${position}º, outra tela do sime está usando o modelo`,
+      }),
+    ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
+  });
+
+  function lastActivityAt(): number {
+    const leases = registry.liveLeases().map((entry) => entry.chatActivityAt);
+    return Math.max(lease.chatActivityAt(), ...leases);
+  }
+
+  /** Paralelismo que cabe agora; recusa com o motivo e cai para 1 (nunca sobe sozinho). */
+  async function slotsThatFit(model: SlotModel, freeMiB: number | null): Promise<number> {
+    if (parallelSlots <= 1) return 1;
+    const refusal = parallelRefusal({
+      slots: parallelSlots,
+      contextTokens: model.contextTokens,
+      requiredMiB: model.requiredMiB,
+      kvMiBPerKiloToken: model.kvMiBPerKiloToken ?? 0,
+      freeVramMiB: freeMiB,
+      availableRamMiB: await readAvailableRam(),
+      gpuLayers: model.gpuLayers,
+    });
+    if (!refusal) return parallelSlots;
+    emit({
+      type: "status",
+      message: `Paralelismo recusado: ${refusal}. Atendendo 1 pedido por vez.`,
+    });
+    return 1;
+  }
+
+  async function measureFreeVram(neededMiB: number): Promise<number | null> {
+    const free = await readFreeVram();
+    if (free === null || free >= neededMiB + SAFETY_MARGIN_MIB || !options.makeRoomForChat)
+      return free;
+    // O chat tem prioridade: embeddings na GPU voltam para a CPU antes de ele subir.
+    try {
+      await options.makeRoomForChat();
+    } catch (error) {
+      // Último caso: segue com o que couber (menos camadas na GPU) em vez de falhar a carga.
+      const reason = error instanceof Error ? error.message : String(error);
+      emit({
+        type: "status",
+        message: `Não consegui tirar os embeddings da GPU (${reason}); o modelo sobe com menos camadas na GPU.`,
+      });
+    }
+    return readFreeVram();
+  }
+
+  async function startChat(
+    spec: ServerSpec,
+    onSpawn: (server: ProcessIdentity) => void,
+  ): Promise<StartedServer> {
+    const slot = slotByKey.get(spec.key) ?? "primary";
+    const model = modelFor(slot);
+    const isAuto = model.gpuLayers === ALL_GPU_LAYERS;
+    const freeMiB = isAuto || slot === "primary" ? await measureFreeVram(model.requiredMiB) : null;
+    const slots = slot === "primary" ? await slotsThatFit(model, freeMiB) : 1;
+    const requiredMiB = requiredMiBWithSlots({
+      slots,
+      contextTokens: model.contextTokens,
+      requiredMiB: model.requiredMiB,
+      kvMiBPerKiloToken: model.kvMiBPerKiloToken ?? 0,
+      freeVramMiB: freeMiB,
+      availableRamMiB: null,
+      gpuLayers: model.gpuLayers,
+    });
+    const gpuLayers =
+      !isAuto || freeMiB === null
+        ? model.gpuLayers
+        : planGpuLayers({ requiredMiB, freeMiB, totalLayers: model.totalLayers }).gpuLayers;
+    const server = await startServer({
+      binaryPath: options.binaryPath,
+      modelPath: join(options.modelsDir, model.file),
+      contextTokens: model.contextTokens,
+      gpuLayers,
+      ...(model.kvOffload === undefined ? {} : { kvOffload: model.kvOffload }),
+      logFile: join(options.logsDir, CHAT_SERVER_LOG),
+      role: "chat",
+      parallelSlots: slots,
+      threads: options.threads ?? defaultCpuThreads(),
+      detached: true,
+      onSpawn: (pid) => onSpawn(registry.processes.identify(pid)),
+      signal: lifetime.signal,
+    });
+    return {
+      server: registry.processes.identify(server.pid),
+      baseUrl: server.baseUrl,
+      spec: { ...spec, slots, gpuLayers, vramMiB: gpuLayers === 0 ? 0 : requiredMiB },
+    };
+  }
+
+  const shared: SharedServer = createSharedServer({
+    kind: "chat",
+    registry,
+    now,
+    start: startChat,
+    isBusy: (includeSelf) => (includeSelf ? turns.anyTicket() : turns.othersActive() > 0),
+    lastActivityAt,
+    idleMs: options.idleUnloadMs ?? DEFAULT_IDLE_UNLOAD_MS,
+    onEvent: (event) => emit(toModelEvent(event)),
+    ...(options.switchWaitMs === undefined ? {} : { switchWaitMs: options.switchWaitMs }),
+    ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
+  });
+
   async function unavailableReason(slot: ModelSlot): Promise<string | null> {
     const model = modelFor(slot);
-    if (model.kvOffload !== false || active?.slot === slot) return null;
+    if (model.kvOffload !== false || shared.current()?.spec.key === specFor(slot).key) return null;
     const availableMiB = await readAvailableRam();
     if (availableMiB === null) return null;
     const neededMiB = Math.ceil(
@@ -104,7 +283,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
     return `RAM livre insuficiente para a janela longa de ${model.contextTokens} tokens: ${availableMiB} MiB livres, preciso de ${neededMiB} MiB`;
   }
 
-  /** Serializa as operações: nunca há dois llama-server de chat subindo juntos. */
+  /** Serializa as operações desta instância; entre instâncias, a trava do registro faz o mesmo. */
   function enqueue<T>(task: () => Promise<T>): Promise<T> {
     const run = queue.then(task, task);
     // O erro volta a quem chamou por `run`; aqui só mantém a fila andando.
@@ -112,102 +291,80 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
     return run;
   }
 
-  async function chooseGpuLayers(model: SlotModel): Promise<number> {
-    if (model.gpuLayers !== ALL_GPU_LAYERS) return model.gpuLayers;
-    const freeMiB = await readFreeVram();
-    if (freeMiB === null) return ALL_GPU_LAYERS;
-    return planGpuLayers({
-      requiredMiB: model.requiredMiB,
-      freeMiB,
-      totalLayers: model.totalLayers,
-    }).gpuLayers;
-  }
-
-  async function unloadActive(): Promise<void> {
-    if (!active) return;
-    const previous = active;
-    active = undefined;
-    await previous.server.stop();
-    options.onEvent?.({ type: "model.unloaded", modelId: previous.server.modelId });
-  }
-
-  async function load(slot: ModelSlot): Promise<ActiveServer> {
-    const model = modelFor(slot);
-    const gpuLayers = await chooseGpuLayers(model);
-    const server = await startServer({
-      binaryPath: options.binaryPath,
-      modelPath: join(options.modelsDir, model.file),
-      contextTokens: model.contextTokens,
-      gpuLayers,
-      ...(model.kvOffload === undefined ? {} : { kvOffload: model.kvOffload }),
-      logFile: join(options.logsDir, CHAT_SERVER_LOG),
-      role: "chat",
+  async function acquireNow(slot: ModelSlot, reason: string): Promise<AcquiredModel> {
+    const blocked = await unavailableReason(slot);
+    if (blocked) throw new Error(blocked);
+    const primary = options.models.primary;
+    const running = await shared.ensure(specFor(slot), {
+      reason,
+      // A janela longa do mesmo arquivo serve o normal quando a troca teria de esperar outra tela.
+      ...(slot === "primary"
+        ? { accept: (spec) => spec.key.startsWith(`${primary.file}|`) && spec.label === "longo" }
+        : {}),
+      waitMessage: `Outra tela do sime está no meio de um turno; a troca para o modo ${LABEL_BY_SLOT[slot]} espera ela terminar.`,
+      // Esperando, devolve o ticket: duas telas querendo modos diferentes não se travam.
+      pauseWhileWaiting: () => turns.pause(),
     });
-    options.onEvent?.({
-      type: "model.loaded",
-      modelId: server.modelId,
-      contextTokens: model.contextTokens,
-    });
-    return { slot, server, contextTokens: model.contextTokens };
+    return { baseUrl: running.baseUrl, modelId: running.spec.modelId };
   }
 
-  async function switchTo(slot: ModelSlot): Promise<AcquiredModel> {
-    if (active?.slot !== slot) {
-      await unloadActive();
-      active = await load(slot);
-    }
-    lastUsedAt = Date.now();
-    scheduleIdleCheck();
-    const { baseUrl, modelId } = active.server;
-    return { baseUrl, modelId };
-  }
-
-  function scheduleIdleCheck(): void {
-    clearTimeout(idleTimer);
-    idleTimer = undefined;
-    if (!active || active.slot === "primary") return;
-    const remaining = Math.max(0, lastUsedAt + idleMsBySlot[active.slot] - Date.now());
-    idleTimer = setTimeout(returnToPrimary, remaining);
-    idleTimer.unref();
-  }
-
-  function returnToPrimary(): void {
-    idleTimer = undefined;
-    if (active && Date.now() - lastUsedAt < idleMsBySlot[active.slot]) {
-      scheduleIdleCheck();
-      return;
-    }
-    enqueue(async () => {
-      if (active && active.slot !== "primary") await switchTo("primary");
-    }).catch(() => {
-      // Sem VRAM ou arquivo ausente: o próximo acquire do primário relata o erro de verdade.
-    });
-  }
-
-  async function stopAll(): Promise<void> {
-    clearTimeout(idleTimer);
-    idleTimer = undefined;
-    await unloadActive();
-  }
-
-  const stop = () => enqueue(stopAll);
-  return {
-    acquire: async (slot) => {
-      modelFor(slot);
-      return enqueue(async () => {
-        const reason = await unavailableReason(slot);
-        if (reason) throw new Error(reason);
-        return switchTo(slot);
+  function notifyActivity(): void {
+    lease.touchChat();
+    if (preloading || shared.current() || shared.record()?.status === "loading") return;
+    preloading = enqueue(() => acquireNow("primary", "você começou a digitar"))
+      .catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error);
+        emit({ type: "status", message: `Não consegui carregar o modelo agora: ${reason}` });
+      })
+      .finally(() => {
+        preloading = undefined;
       });
+  }
+
+  async function tick(): Promise<void> {
+    lease.flush();
+    shared.observe();
+    await shared.stopIfIdle();
+  }
+
+  const checkIntervalMs = options.checkIntervalMs ?? CHECK_INTERVAL_MS;
+  const timer =
+    checkIntervalMs > 0
+      ? setInterval(() => {
+          tick().catch(() => {
+            // Falha passageira de leitura do registro: a próxima volta tenta de novo.
+          });
+        }, checkIntervalMs)
+      : undefined;
+  timer?.unref();
+  // Ao abrir, já observa e adota um servidor deixado por tela que morreu.
+  if (timer) void tick().catch(() => undefined);
+
+  return {
+    acquire: async (slot, reason) => {
+      modelFor(slot);
+      return enqueue(() => acquireNow(slot, reason ?? LOAD_REASON_BY_SLOT[slot]));
     },
     modelIdOf: (slot) => modelIdFromPath(modelFor(slot).file),
     contextTokensOf: (slot) => modelFor(slot).contextTokens,
     hasSlot: (slot) => options.models[slot] !== undefined,
     unavailableReason: (slot) => enqueue(() => unavailableReason(slot)),
-    markUsed: () => {
-      lastUsedAt = Date.now();
+    beginTurn: async (signal) => {
+      const leave = await turns.enter(signal);
+      return () => {
+        leave();
+        lease.touchChat();
+      };
     },
-    stop,
-    release: stop,
+    notifyActivity,
+    tick,
+    pauseTurn: () => turns.pause(),
+    release: async () => {
+      clearInterval(timer);
+      lifetime.abort();
+      // Sem esperar a fila desta tela: uma carga em andamento desiste pelo `lifetime` e solta a
+      // trava, que serializa esta saída com ela.
+      await shared.releaseIfLast("a última tela do sime foi fechada");
+    },
   };
 }

@@ -16,12 +16,26 @@ export const LocalModelConfigSchema = z.object({
 });
 export type LocalModelConfig = z.infer<typeof LocalModelConfigSchema>;
 
-/** Modelo de embedding da busca vetorial; ausente em configs anteriores à Fase 2. */
+/** Sem uso por este tempo, o servidor de chat é desligado para liberar a VRAM (ADR 0008). */
+export const DEFAULT_IDLE_UNLOAD_SECONDS = 30;
+/** Pedidos atendidos ao mesmo tempo pelo servidor de chat; nunca sobe sozinho (ADR 0008). */
+export const DEFAULT_PARALLEL_SLOTS = 1;
+export const MAX_PARALLEL_SLOTS = 4;
+
+/** Campos que só valem para o modelo principal: ociosidade e paralelismo. */
+export const PrimaryModelConfigSchema = LocalModelConfigSchema.extend({
+  /** 0 desliga o descarregamento por ociosidade. */
+  idleUnloadSeconds: z.number().int().min(0).default(DEFAULT_IDLE_UNLOAD_SECONDS),
+  parallelSlots: z.number().int().min(1).max(MAX_PARALLEL_SLOTS).default(DEFAULT_PARALLEL_SLOTS),
+});
+export type PrimaryModelConfig = z.infer<typeof PrimaryModelConfigSchema>;
+
 /**
- * `cpu` esconde a GPU do processo (0 MiB de VRAM, ~4,6x mais lento);
- * `gpu-assist` mantém `-ngl 0` com a GPU visível (~244 MiB de VRAM). Medido na Fase 2.
+ * Onde roda o modelo de embedding (ADR 0008). `gpu`: todas as camadas na GPU, com volta
+ * à CPU quando a VRAM livre na hora não comporta. `cpu`: GPU escondida do processo (GPU de
+ * 4 GB ou menos, ou sem NVIDIA). `gpu-assist` é o valor antigo da Fase 2 e vale como `gpu`.
  */
-export const EmbeddingDeviceSchema = z.enum(["cpu", "gpu-assist"]);
+export const EmbeddingDeviceSchema = z.enum(["cpu", "gpu", "gpu-assist"]);
 export type EmbeddingDevice = z.infer<typeof EmbeddingDeviceSchema>;
 
 export const EmbeddingConfigSchema = z.object({
@@ -46,7 +60,7 @@ export const SimeConfigSchema = z.object({
     variant: RuntimeVariantSchema,
     serverBinary: z.string().min(1),
   }),
-  localModel: LocalModelConfigSchema,
+  localModel: PrimaryModelConfigSchema,
   /** Modelo local maior, carregado sob demanda pelo Model Manager (SPEC §6.2); ausente = só o principal. */
   strongLocalModel: LocalModelConfigSchema.optional(),
   embedding: EmbeddingConfigSchema.optional(),

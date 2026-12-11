@@ -1,7 +1,13 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { SimePaths } from "../config/paths.ts";
-import type { LocalModelConfig, RuntimeVariant, SimeConfig } from "../config/schema.ts";
+import {
+  DEFAULT_IDLE_UNLOAD_SECONDS,
+  DEFAULT_PARALLEL_SLOTS,
+  type LocalModelConfig,
+  type RuntimeVariant,
+  type SimeConfig,
+} from "../config/schema.ts";
 import { loadCredentials, saveConfig, saveCredentials } from "../config/store.ts";
 import { ensureVectorExtension } from "../context/vector-extension.ts";
 import { type BrowserStatus, ensureBrowser } from "./browser-step.ts";
@@ -13,10 +19,12 @@ import {
   selectEmbeddingDevice,
   selectLocalModel,
   selectRuntimeVariant,
+  selectStrongModel,
 } from "./catalog.ts";
 import { promptSecret, validateAnthropicKey } from "./credentials.ts";
 import { type DownloadRequest, downloadVerified } from "./download.ts";
 import { detectHardware, type HardwareInfo } from "./hardware.ts";
+import { describeInstallPlan } from "./install-plan.ts";
 import { downloadEmbeddingModel, prepareKnowledgeBase } from "./knowledge-steps.ts";
 import { createProgressReporter } from "./progress-reporter.ts";
 import { ensureRuntime } from "./runtime-install.ts";
@@ -215,7 +223,11 @@ function buildConfig(state: SetupState): SimeConfig {
   return {
     version: 1,
     runtime: { build: RUNTIME_BUILD, variant: state.variant, serverBinary: state.serverBinary },
-    localModel: requireModel(state),
+    localModel: {
+      ...requireModel(state),
+      idleUnloadSeconds: DEFAULT_IDLE_UNLOAD_SECONDS,
+      parallelSlots: DEFAULT_PARALLEL_SLOTS,
+    },
     ...(state.strongLocalModel ? { strongLocalModel: state.strongLocalModel } : {}),
     ...(state.embedding ? { embedding: state.embedding } : {}),
     remote: { provider: "anthropic", model: REMOTE_MODEL_ID, effort: "high", consent: "ask" },
@@ -284,10 +296,27 @@ async function createContext(request: SetupRequest): Promise<SetupContext> {
   return { request, deps, hardware, state };
 }
 
+/** Lista de pastas e tamanhos antes de baixar qualquer coisa (ADR 0008). */
+function installPlan(context: SetupContext): string[] {
+  const { request, hardware, state } = context;
+  const local = state.localModel ?? selectLocalModel(hardware, request.options.model);
+  const strong =
+    state.strongLocalModel ?? selectStrongModel(hardware, local, request.options.strongModel);
+  return describeInstallPlan({
+    paths: request.paths,
+    env: request.env,
+    variant: state.variant ?? selectRuntimeVariant(hardware),
+    chatModel: findCatalogModel(local.id),
+    ...(strong ? { strongModel: findCatalogModel(strong.id) } : {}),
+    noBrowser: request.options.noBrowser ?? false,
+  });
+}
+
 /** Executa as etapas da SPEC §3.1 da Fase 1, retomando da que falhou. */
 export async function runSetup(request: SetupRequest): Promise<SimeConfig> {
   const context = await createContext(request);
   for (const line of describeHardware(context.hardware)) request.report(line);
+  for (const line of installPlan(context)) request.report(line);
   await runStep(context, "runtime", () => installRuntime(context));
   await runStep(context, "model", () => chooseModel(context));
   await runStep(context, "download", () => downloadModel(context));

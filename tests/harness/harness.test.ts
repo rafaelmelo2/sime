@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SimeEvent } from "../../src/events/types.ts";
-import { createHarness } from "../../src/harness/create-harness.ts";
+import { createHarness, type ModelLifecycle } from "../../src/harness/create-harness.ts";
 import type { ModelProvider, ProviderStreamEvent } from "../../src/providers/types.ts";
 import type { SessionStore, StoredEvent } from "../../src/sessions/types.ts";
 import { createDefaultToolRegistry } from "../../src/tools/index.ts";
@@ -37,7 +37,7 @@ function scripted(steps: ProviderStreamEvent[][], seen: unknown[] = []): ModelPr
   };
 }
 
-function setup(provider: ModelProvider) {
+function setup(provider: ModelProvider, modelLifecycle?: ModelLifecycle) {
   const store = memoryStore();
   const harness = createHarness({
     workspace: makeWorkspace(),
@@ -46,6 +46,7 @@ function setup(provider: ModelProvider) {
     registry: createDefaultToolRegistry(),
     systemPrompt: "sys",
     readRoots: [],
+    ...(modelLifecycle ? { modelLifecycle } : {}),
   });
   const events: SimeEvent[] = [];
   harness.bus.onAny((event) => events.push(event));
@@ -67,7 +68,7 @@ test("loop: assistant.message vem antes de tool.called, termina em end_turn e pe
     scripted([toolStep("vou listar", "list_dir", { path: "." }), endStep]),
   );
   await harness.sendUserMessage("oi");
-  const types = events.map((e) => e.type);
+  const types = events.map((e) => e.type).filter((type) => type !== "turn.activity");
   expect(types.slice(0, 9)).toEqual([
     "user.message",
     "assistant.delta",
@@ -115,6 +116,35 @@ test("aprovado: executa e o resultado volta ao modelo", async () => {
   expect(seen).toEqual([2, 4]);
 });
 
+test("aprovação humana devolve a vez na fila do modelo local e volta depois", async () => {
+  const log: string[] = [];
+  const lifecycle: ModelLifecycle = {
+    beginTurn: async () => {
+      log.push("entra");
+      return () => log.push("sai");
+    },
+    pauseTurn: () => {
+      log.push("devolve");
+      return async () => {
+        log.push("volta");
+      };
+    },
+    notifyActivity: () => log.push("digitou"),
+  };
+  const { harness, events } = setup(
+    scripted([toolStep("", "write_file", { path: "a.txt", content: "x" }), endStep]),
+    lifecycle,
+  );
+  harness.notifyUserActivity();
+  const turn = harness.sendUserMessage("escreva");
+  await Bun.sleep(20);
+  expect(log).toEqual(["digitou", "entra", "devolve"]);
+  const request = events.find((e) => e.type === "approval.requested");
+  if (request?.type === "approval.requested") harness.resolveApproval(request.approvalId, "once");
+  await turn;
+  expect(log).toEqual(["digitou", "entra", "devolve", "volta", "sai"]);
+});
+
 test("falha do provedor emite turn.failed e remoto ausente emite status", async () => {
   const failing: ModelProvider = {
     id: "f",
@@ -132,7 +162,8 @@ test("falha do provedor emite turn.failed e remoto ausente emite status", async 
   harness.selectProvider("remote");
   expect(events.at(-1)).toMatchObject({ type: "status" });
   await harness.sendUserMessage("oi");
-  expect(events.at(-1)).toEqual({ type: "turn.failed", message: "boom" });
+  expect(events.at(-2)).toEqual({ type: "turn.failed", message: "boom" });
+  expect(events.at(-1)).toEqual({ type: "turn.activity", phase: "idle", message: "Pronto" });
 });
 
 test("resumeSession reconstrói a conversa e segredos não vão ao log", async () => {
@@ -156,4 +187,30 @@ test("resumeSession reconstrói a conversa e segredos não vão ao log", async (
   });
   await harness.sendUserMessage("de novo");
   expect(harness.getStatus().sessionId).toBe("s1");
+});
+
+test("raciocínio e andamento vão para a tela, mas não para o log da sessão", async () => {
+  const { harness, store, events } = setup(
+    scripted([
+      [
+        { kind: "reasoning_delta", text: "pensando" },
+        { kind: "text", text: "oi" },
+        { kind: "done", stopReason: "end_turn", usage },
+      ],
+    ]),
+  );
+  await harness.sendUserMessage("oi");
+  const screen = events.filter(
+    (e) => e.type === "turn.activity" || e.type === "assistant.reasoning.delta",
+  );
+  expect(screen).toEqual([
+    { type: "turn.activity", phase: "waiting-model", message: "Aguardando o modelo (fake)" },
+    { type: "turn.activity", phase: "reasoning", message: "Raciocinando" },
+    { type: "assistant.reasoning.delta", text: "pensando" },
+    { type: "turn.activity", phase: "responding", message: "Escrevendo a resposta" },
+    { type: "turn.activity", phase: "idle", message: "Pronto" },
+  ]);
+  const logged = [...store.logs.values()].flat().map((stored) => stored.event.type);
+  expect(logged).not.toContain("assistant.reasoning.delta");
+  expect(logged).not.toContain("turn.activity");
 });

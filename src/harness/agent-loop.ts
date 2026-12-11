@@ -1,4 +1,5 @@
 import type { EventBus } from "../events/bus.ts";
+import type { TurnPhase } from "../events/types.ts";
 import { estimateCostUsd } from "../providers/pricing.ts";
 import type {
   ChatMessage,
@@ -71,13 +72,29 @@ async function streamStep(
   });
   let text = "";
   const calls: ToolCall[] = [];
-  // Raciocínio é opaco e grande: vai só para a mensagem do histórico, nunca para evento ou log.
+  // O bloco de raciocínio (com assinatura) vai só para a mensagem do histórico, nunca para o log;
+  // a tela recebe o texto em `assistant.reasoning.delta`, que não persiste.
   const reasoning: ReasoningBlock[] = [];
   let stopReason: StopReason = "end_turn";
+  let phase: TurnPhase = "waiting-model";
+  const enter = (next: TurnPhase, message: string) => {
+    if (phase === next) return;
+    phase = next;
+    options.bus.emit({ type: "turn.activity", phase: next, message });
+  };
+  options.bus.emit({
+    type: "turn.activity",
+    phase,
+    message: `Aguardando o modelo (${options.provider.id})`,
+  });
   for await (const event of stream as AsyncIterable<ProviderStreamEvent>) {
     if (event.kind === "text") {
       text += event.text;
+      enter("responding", "Escrevendo a resposta");
       options.bus.emit({ type: "assistant.delta", text: event.text });
+    } else if (event.kind === "reasoning_delta") {
+      enter("reasoning", "Raciocinando");
+      options.bus.emit({ type: "assistant.reasoning.delta", text: event.text });
     } else if (event.kind === "tool_call") calls.push(event.call);
     else if (event.kind === "reasoning") reasoning.push(event.block);
     else {
@@ -90,6 +107,7 @@ async function streamStep(
 
 async function executeCall(options: RunTurnOptions, call: ToolCall): Promise<ToolMessage> {
   const { bus, registry, toolContext } = options;
+  bus.emit({ type: "turn.activity", phase: "running-tool", message: `Executando ${call.name}` });
   bus.emit({ type: "tool.called", callId: call.id, tool: call.name, input: call.input });
   const outcome: ToolOutcome = toolContext.signal.aborted
     ? { ok: false, output: CANCELLED_TOOL_OUTPUT }

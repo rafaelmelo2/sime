@@ -30,7 +30,14 @@ test("config antiga sem embedding é válida, mas o doctor avisa", async () => {
   await saveConfig(paths, {
     version: 1,
     runtime: { build: "b13146", variant: "cpu", serverBinary: "/x" },
-    localModel: { id: "qwen3.5-4b", file: "m.gguf", contextTokens: 16384, gpuLayers: 0 },
+    localModel: {
+      id: "qwen3.5-4b",
+      file: "m.gguf",
+      contextTokens: 16384,
+      gpuLayers: 0,
+      idleUnloadSeconds: 30,
+      parallelSlots: 1,
+    },
     remote: { provider: "anthropic", model: "claude-opus-5-5", effort: "high", consent: "ask" },
     permissions: { extraReadRoots: [] },
   });
@@ -49,7 +56,14 @@ test("com binário, modelo e credencial presentes, essas checagens passam", asyn
   await saveConfig(paths, {
     version: 1,
     runtime: { build: "b13146", variant: "cpu", serverBinary: binary },
-    localModel: { id: "qwen3.5-4b", file: "m.gguf", contextTokens: 16384, gpuLayers: 0 },
+    localModel: {
+      id: "qwen3.5-4b",
+      file: "m.gguf",
+      contextTokens: 16384,
+      gpuLayers: 0,
+      idleUnloadSeconds: 30,
+      parallelSlots: 1,
+    },
     embedding: { id: "qwen3-embedding-0.6b", file: "e.gguf", device: "cpu" },
     remote: { provider: "anthropic", model: "claude-opus-5-5", effort: "high", consent: "ask" },
     permissions: { extraReadRoots: [] },
@@ -76,7 +90,14 @@ test("doctor mostra o modelo forte configurado e a VRAM livre", async () => {
   await saveConfig(paths, {
     version: 1,
     runtime: { build: "b13146", variant: "cpu", serverBinary: "/x" },
-    localModel: { id: "qwen3.5-4b", file: "m.gguf", contextTokens: 16384, gpuLayers: 0 },
+    localModel: {
+      id: "qwen3.5-4b",
+      file: "m.gguf",
+      contextTokens: 16384,
+      gpuLayers: 0,
+      idleUnloadSeconds: 30,
+      parallelSlots: 1,
+    },
     strongLocalModel: { id: "qwen3.5-9b", file: "big.gguf", contextTokens: 16384, gpuLayers: -1 },
     remote: { provider: "anthropic", model: "claude-opus-5-5", effort: "high", consent: "ask" },
     permissions: { extraReadRoots: [] },
@@ -91,7 +112,14 @@ test("modelo forte ausente no disco falha; não configurado é opcional", async 
   await saveConfig(paths, {
     version: 1,
     runtime: { build: "b13146", variant: "cpu", serverBinary: "/x" },
-    localModel: { id: "qwen3.5-4b", file: "m.gguf", contextTokens: 16384, gpuLayers: 0 },
+    localModel: {
+      id: "qwen3.5-4b",
+      file: "m.gguf",
+      contextTokens: 16384,
+      gpuLayers: 0,
+      idleUnloadSeconds: 30,
+      parallelSlots: 1,
+    },
     remote: { provider: "anthropic", model: "claude-opus-5-5", effort: "high", consent: "ask" },
     permissions: { extraReadRoots: [] },
   });

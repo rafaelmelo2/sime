@@ -89,6 +89,7 @@ export async function makeRunner(options: {
   const bus = createEventBus();
   const events: SimeEvent[] = [];
   bus.onAny((event) => {
+    if (event.type === "turn.activity") return; // status de andamento: coberto nos testes do harness
     if (options.keepUsageEvents || event.type !== "usage.recorded") events.push(event);
   });
   const catalog = await makeCatalog(["delegate_task", "run_plan"], options.userAgents);

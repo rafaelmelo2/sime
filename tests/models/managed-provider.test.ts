@@ -18,7 +18,7 @@ const server = Bun.serve({
 });
 afterAll(() => server.stop(true));
 
-function fakeManager(acquired: string[], used: { count: number }): ModelManager {
+function fakeManager(acquired: string[], turns: { count: number }): ModelManager {
   return {
     acquire: async (slot: ModelSlot) => {
       acquired.push(slot);
@@ -28,10 +28,15 @@ function fakeManager(acquired: string[], used: { count: number }): ModelManager 
     contextTokensOf: () => 16384,
     hasSlot: () => true,
     unavailableReason: async () => null,
-    markUsed: () => {
-      used.count++;
+    beginTurn: async () => {
+      turns.count++;
+      return () => {
+        turns.count--;
+      };
     },
-    stop: async () => {},
+    pauseTurn: () => async () => {},
+    notifyActivity: () => {},
+    tick: async () => {},
     release: async () => {},
   };
 }
@@ -49,14 +54,14 @@ test("id e slot: local para primary, strong para strong", () => {
   expect(createManagedProvider({ manager, slot: "strong" }).id).toBe("strong:Qwen-X");
 });
 
-test("streamChat adquire o slot, delega ao servidor e marca uso", async () => {
+test("streamChat entra na fila, adquire o slot, delega ao servidor e sai da fila", async () => {
   const acquired: string[] = [];
-  const used = { count: 0 };
-  const provider = createManagedProvider({ manager: fakeManager(acquired, used), slot: "strong" });
+  const turns = { count: 0 };
+  const provider = createManagedProvider({ manager: fakeManager(acquired, turns), slot: "strong" });
   const events = await collect(provider.streamChat(request()));
   expect(acquired).toEqual(["strong"]);
   expect(events.some((event) => event.kind === "text" && event.text === "ok")).toBe(true);
-  expect(used.count).toBeGreaterThan(0);
+  expect(turns.count).toBe(0);
   expect(models.at(-1)).toBe("Qwen-X");
 });
 

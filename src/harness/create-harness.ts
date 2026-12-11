@@ -36,6 +36,16 @@ export type HarnessOptions = Readonly<{
   mcpServers?: () => readonly McpServerStatus[];
   /** Janela do modelo local, em tokens; define as frações de visão geral, contexto e histórico. */
   budget?: Readonly<{ contextTokens: number }>;
+  /** Ciclo de vida do modelo local (ADR 0008): fila entre telas e aviso de digitação. */
+  modelLifecycle?: ModelLifecycle;
+}>;
+
+export type ModelLifecycle = Readonly<{
+  /** Espera a vez na fila do servidor local; a função devolvida libera. */
+  beginTurn: (signal: AbortSignal) => Promise<() => void>;
+  /** Devolve a vez enquanto espera algo humano; a função devolvida volta ao fim da fila. */
+  pauseTurn: () => (signal?: AbortSignal) => Promise<void>;
+  notifyActivity: () => void;
 }>;
 
 function toTranscript(messages: readonly ChatMessage[]): TranscriptEntry[] {
@@ -102,20 +112,51 @@ export function createHarness(options: HarnessOptions): Harness {
       : options.providers.local;
   }
 
+  /**
+   * Aprovação humana pode levar minutos: a tela devolve a vez na fila do modelo local
+   * enquanto espera e volta ao fim da fila depois (ADR 0008).
+   */
+  async function requestApproval(approval: Parameters<typeof approvals.request>[0]) {
+    const resume = options.modelLifecycle?.pauseTurn();
+    try {
+      return await approvals.request(approval);
+    } finally {
+      const signal = turn?.controller.signal;
+      // Turno cancelado durante a espera: a fila não importa mais.
+      await resume?.(signal).catch((error: unknown) => {
+        if (!signal?.aborted) throw error;
+      });
+    }
+  }
+
   /** Base compartilhada com os subagentes: a mesma aprovação e a mesma política valem para eles. */
   function toolContextBase(): Omit<ToolContext, "signal"> {
     return {
       workspaceRoot: options.workspace,
       readRoots: options.readRoots,
-      requestApproval: approvals.request,
+      requestApproval,
       permissionFor: permissions.permissionFor,
     };
   }
 
+  /** Fila do servidor local: só turnos locais entram; o remoto não disputa a GPU. */
+  async function enterQueue(signal: AbortSignal): Promise<() => void> {
+    if (choice !== "local" || !options.modelLifecycle) return () => {};
+    return options.modelLifecycle.beginTurn(signal);
+  }
+
   async function execute(controller: AbortController): Promise<void> {
     const toolContext = { ...toolContextBase(), signal: controller.signal };
+    let leaveQueue: () => void = () => {};
     try {
+      if (options.context)
+        bus.emit({
+          type: "turn.activity",
+          phase: "retrieving-context",
+          message: "Buscando contexto do projeto",
+        });
       const messages = await contextSession.prepare(history, choice);
+      leaveQueue = await enterQueue(controller.signal);
       history.push(
         ...(await runTurn({
           provider: currentProvider(),
@@ -130,10 +171,16 @@ export function createHarness(options: HarnessOptions): Harness {
       );
     } catch (error) {
       if (error instanceof TurnFailedError) history.push(...error.newMessages);
-      bus.emit({
-        type: "turn.failed",
-        message: error instanceof Error ? error.message : String(error),
-      });
+      if (controller.signal.aborted && !(error instanceof TurnFailedError))
+        bus.emit({ type: "turn.cancelled" });
+      else
+        bus.emit({
+          type: "turn.failed",
+          message: error instanceof Error ? error.message : String(error),
+        });
+    } finally {
+      leaveQueue();
+      bus.emit({ type: "turn.activity", phase: "idle", message: "Pronto" });
     }
   }
 
@@ -223,6 +270,7 @@ export function createHarness(options: HarnessOptions): Harness {
     bus,
     sendUserMessage,
     cancelTurn,
+    notifyUserActivity: () => options.modelLifecycle?.notifyActivity(),
     resolveApproval: approvals.resolve,
     toolContextBase,
     newSession: () => {

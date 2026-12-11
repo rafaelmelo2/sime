@@ -61,10 +61,18 @@ test("override por id e erro para id desconhecido", () => {
   expect(() => selectLocalModel(hardwareWith([]), "nao-existe")).toThrow("nao-existe");
 });
 
-test("embedding esconde a GPU abaixo de 6 GB de VRAM para não apertar o modelo de chat", () => {
+test("embedding na GPU acima de 4 GB de VRAM; até 4 GB, 100% CPU", () => {
   expect(selectEmbeddingDevice(hardwareWith([gpu(4096)]))).toBe("cpu");
   expect(selectEmbeddingDevice(hardwareWith([]))).toBe("cpu");
-  expect(selectEmbeddingDevice(hardwareWith([gpu(12288)]))).toBe("gpu-assist");
+  expect(selectEmbeddingDevice(hardwareWith([gpu(6144)]))).toBe("gpu");
+});
+
+test("janela do chat desconta a VRAM dos embeddings na GPU", () => {
+  // 6 GB: 6144 - 1024 de reserva - 1180 do embedding = 3940 MiB; o 4B a 32k pede 3552.
+  expect(selectLocalModel(hardwareWith([gpu(6144)])).contextTokens).toBe(32_768);
+  // 4 GB: embeddings na CPU, a VRAM toda é do chat.
+  expect(selectLocalModel(hardwareWith([gpu(4096)])).contextTokens).toBe(16_384);
+  expect(selectLocalModel(hardwareWith([gpu(12_288)])).contextTokens).toBe(65_536);
 });
 
 const primary4b = { id: "qwen3.5-4b", file: "f", contextTokens: 16384, gpuLayers: -1 };

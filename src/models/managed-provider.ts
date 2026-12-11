@@ -37,12 +37,24 @@ export function createManagedProvider(options: ManagedProviderOptions): ModelPro
     return provider;
   }
 
+  /**
+   * Entra na fila (aninhado no turno da própria tela não espera de novo), garante o slot e
+   * relê o endereço a cada pedido: outra tela pode ter trocado o servidor entre um passo e outro.
+   */
   async function* streamChat(request: ChatRequest): AsyncGenerator<ProviderStreamEvent> {
-    const { baseUrl } = await manager.acquire(slot);
-    if (request.signal.aborted) return yield CANCELLED_EVENT;
-    for await (const event of delegateFor(baseUrl).streamChat(request)) {
-      manager.markUsed();
-      yield event;
+    let leave: () => void;
+    try {
+      leave = await manager.beginTurn(request.signal);
+    } catch (error) {
+      if (request.signal.aborted) return yield CANCELLED_EVENT;
+      throw error;
+    }
+    try {
+      const { baseUrl } = await manager.acquire(slot);
+      if (request.signal.aborted) return yield CANCELLED_EVENT;
+      yield* delegateFor(baseUrl).streamChat(request);
+    } finally {
+      leave();
     }
   }
 

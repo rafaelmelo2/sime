@@ -36,6 +36,8 @@ export type ProviderStreamEvent =
   | { kind: "text"; text: string }
   | { kind: "tool_call"; call: ToolCall }
   | { kind: "reasoning"; block: ReasoningBlock }
+  /** Pedaço do raciocínio em streaming, só para exibir; o bloco completo vem em `reasoning`. */
+  | { kind: "reasoning_delta"; text: string }
   | { kind: "done"; stopReason: StopReason; usage: TokenUsage };
 
 /** Cache de prompt: leitura e escrita são tokens de entrada cobrados à parte (0 no modelo local). */

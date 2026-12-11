@@ -48,7 +48,7 @@ Testado em Windows 11 + WSL2 (Ubuntu) com GPU NVIDIA. Em Linux nativo, pule o pa
    - Se aparecer o aviso de PATH, rode `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc && exec $SHELL`.
    - Não use o `npm` do Windows dentro do WSL: tudo aqui é com `bun`.
 4. **Setup:**
-   - Rode `sime setup`. Ele detecta a GPU e escolhe o modelo e a janela de contexto pela VRAM. Depois baixa o llama.cpp (~200 MB), o modelo (2,7 a 5,7 GB) e o modelo de embeddings (640 MB), confere o SHA-256 de tudo e pede a chave da Anthropic, que só é usada quando o Opus entra.
+   - Rode `sime setup`. Antes de baixar qualquer coisa, ele mostra as pastas que vai usar e o tamanho de cada coisa (lista em [Dados locais](#dados-locais)). Depois detecta a GPU, escolhe o modelo e a janela de contexto pela VRAM, baixa o llama.cpp (~1,9 GB extraído com CUDA), o modelo (2,7 a 5,7 GB) e o modelo de embeddings (640 MB), confere o SHA-256 de tudo e pede a chave da Anthropic, que só é usada quando o Opus entra.
    - Por último, instala o navegador sem janela do `web_browse` (Chromium, 131 MB baixados, 291 MB em `~/.sime/runtime/chromium`) e testa se ele abre. Se faltar biblioteca do sistema, o setup não falha: mostra o `sudo apt install -y ...` exato e o resto do sime funciona sem o navegador; instale e rode `sime setup` de novo. Para pular: `sime setup --no-browser`.
    - Para forçar o modelo de 4B, rode `sime setup --model qwen3.5-4b`.
    - Se a internet cair, rode de novo: o setup continua de onde parou.
@@ -82,13 +82,28 @@ O `sime` sobe o modelo local sozinho e abre o chat. Dentro do chat:
 | `/compact` | Encolhe o histórico (saídas antigas de ferramenta) |
 | `/exit` | Sai |
 
-`Esc` cancela a resposta em andamento. `Ctrl+O` mostra a saída completa das ferramentas.
+A tela ocupa o terminal inteiro, com a entrada sempre embaixo:
+
+- **Rolar:** roda do mouse, `PgUp`/`PgDn`, `Home`/`End`. Rolando para cima, o que chega não tira você do lugar; `End` volta ao fim.
+- **Copiar:** arraste com o mouse e solte; o texto vai para a área de transferência sem bordas nem quebras artificiais e o rodapé mostra "Copiado!". No Windows Terminal, `Shift` + arrastar ainda faz a seleção nativa do terminal.
+- **Escrever enquanto ele trabalha:** `Enter` põe a mensagem na fila; ela sai quando o turno termina. `Esc` interrompe o turno e devolve a fila para a entrada.
+- **Acompanhar:** a linha acima da entrada diz o que está acontecendo e há quantos segundos; o rodapé mostra o estado do modelo.
+- `Ctrl+O` mostra ou esconde a saída das ferramentas. `Ctrl+C` duas vezes sai; ao sair, o terminal volta ao normal com o id da sessão para `/resume`.
+
+Sem terminal interativo (entrada ou saída redirecionada), o `sime` roda em modo simples: uma mensagem por linha, respostas em texto corrido.
 
 Leitura de arquivos dentro do diretório atual é livre. Escrever arquivo ou rodar comando pede sua aprovação: `s` aprova uma vez, `a` aprova sempre essa ferramenta neste workspace e `n` nega. As regras ficam em `~/.sime/config/permissions.json`, fora do alcance do modelo, e `/permissions` as altera. Escrita fora do workspace e `.env` seguem bloqueados mesmo com `allow`.
 
 Ao abrir, o sime indexa o diretório (código, Markdown, PDF e DOCX) em segundo plano e mantém o índice atualizado. Cada mensagem recebe os trechos mais relevantes, com `caminho:linha`. O modelo também pode buscar por texto, símbolo e chamadas.
 
 `sime doctor` confere a instalação. `sime index [pasta]` indexa sem abrir o chat.
+
+### Modelo em repouso e várias telas
+
+- **Fechar o sime desliga o modelo.** Ctrl+C, `/exit`, `kill` ou fechar o terminal liberam a VRAM, a menos que outra tela do sime ainda esteja aberta.
+- **Várias telas, um modelo.** Abrir o `sime` em outra pasta usa o servidor de chat já carregado, sem subir outro. Os pedidos das telas entram numa fila por ordem de chegada; a tela que espera mostra a posição ("Na fila: 2º"). O estado fica em `~/.sime/run`.
+- **Repouso.** Sem turno em andamento e sem ninguém digitando por `localModel.idleUnloadSeconds` (padrão 30; 0 desliga), o modelo é descarregado. Ao começar a digitar, ele já volta a carregar em segundo plano.
+- **Paralelismo (opcional).** `sime parallel 2` deixa o servidor atender 2 pedidos ao mesmo tempo (até 4). Cada pedido extra reserva a janela inteira de novo (~22 MB por mil tokens no 4B), então o comando só aceita se a VRAM livre (ou a RAM, sem GPU) comporta, e diz quanto precisa e quanto há. O sime nunca aumenta isso sozinho; se na hora de carregar não couber, atende 1 por vez e avisa. `sime parallel 1` volta ao padrão.
 
 ## Web, planilhas e documentos
 
@@ -159,7 +174,19 @@ O sime só sobe sozinho para o Opus quando um agente com `model: auto` e `escala
 
 ## Dados locais
 
-Tudo fica em `~/.sime` (ou em `$SIME_HOME`): configuração, credencial (permissão 0600), runtime, modelos, sessões, índices por workspace (`knowledge/`), memória (`memory/`) e logs.
+Tudo fica em `~/.sime` (ou em `$SIME_HOME`), menos o executável. O `sime setup` mostra esta lista com os caminhos reais antes de baixar:
+
+| O quê | Onde | Tamanho aproximado |
+|---|---|---|
+| Executável | `~/.local/bin/sime` (ou `$SIME_BIN_DIR`), pelo `scripts/install.sh` | 136 MB |
+| Runtime do llama.cpp | `~/.sime/runtime/llama.cpp` | 1,9 GB com CUDA |
+| Modelo de chat | `~/.sime/models` | 2,7 GB (4B) ou 5,7 GB (9B) |
+| Modelo de embeddings | `~/.sime/models` | 640 MB |
+| Navegador (Chromium) | `~/.sime/runtime/chromium` | 291 MB (131 MB baixados) |
+| Pacotes baixados | `~/.sime/cache/downloads` | até o tamanho dos pacotes |
+| Config e credencial (0600) | `~/.sime/config` | poucos KB |
+| Sessões, índices e memória | `~/.sime/sessions`, `~/.sime/knowledge`, `~/.sime/memory` | crescem com o uso |
+| Logs e estado das telas abertas | `~/.sime/logs`, `~/.sime/run` | pequenos |
 
 ## Modelos
 
@@ -171,11 +198,11 @@ Escolhidos pelo setup conforme a VRAM, baixados do Hugging Face com SHA-256 conf
 | 3,5 a 8 GB | Qwen3.5-4B Q4_K_M na GPU |
 | 8 GB ou mais | Qwen3.5-9B Q4_K_M na GPU (ou 4B com `--model qwen3.5-4b`, mais rápido) |
 
-**Janela de contexto.** O setup escolhe a maior janela (16k, 32k ou 64k tokens) cujo cache cabe na VRAM com 1 GB de folga. Cada mil tokens de janela custam ~22 MB de VRAM: o 4B usa 3,2 GB com 16k e 4,3 GB com 64k.
+**Janela de contexto.** O setup escolhe a maior janela (16k, 32k ou 64k tokens) cujo cache cabe na VRAM com 1 GB de folga e, acima de 4 GB de VRAM, com os ~1,2 GB do servidor de embeddings na GPU ao lado. Cada mil tokens de janela custam ~22 MB de VRAM: o 4B usa 3,2 GB com 16k e 4,3 GB com 64k. Numa GPU de 6 GB isso dá 32k para o 4B.
 
-**Janela longa na RAM, sob demanda.** Se a RAM permite (64k com 8 GB, 128k com 16 GB, 256k com 32 GB, a janela nativa do Qwen3.5), o setup também configura `longContextTokens`. Quando um passo não cabe na janela normal, o sime recarrega o mesmo modelo com o cache de contexto na RAM (`--no-kv-offload`), em cerca de 4 s, e volta ao modo rápido após 5 min ocioso. Medido no 4B: geração de 75 a 83 tok/s com o cache na GPU e ~20 tok/s com ele na RAM.
+**Janela longa na RAM, sob demanda.** Se a RAM permite (64k com 8 GB, 128k com 16 GB, 256k com 32 GB, a janela nativa do Qwen3.5), o setup também configura `longContextTokens`. Quando um passo não cabe na janela normal, o sime recarrega o mesmo modelo com o cache de contexto na RAM (`--no-kv-offload`), em cerca de 4 s, e volta ao modo rápido no próximo turno normal (ou descarrega no repouso). Com outra tela no meio de um turno, a troca espera ela terminar. Medido no 4B: geração de 75 a 83 tok/s com o cache na GPU e ~20 tok/s com ele na RAM.
 
-Embeddings da busca: Qwen3-Embedding-0.6B Q8_0 (639 MB). Roda só na CPU abaixo de 6 GB de VRAM, para não disputar memória com o modelo de chat.
+Embeddings da busca: Qwen3-Embedding-0.6B Q8_0 (639 MB). Acima de 4 GB de VRAM roda com todas as camadas na GPU (~1,2 GB; ~10x mais rápido que na CPU numa GTX 1660 Super); com 4 GB ou menos, 100% na CPU. Se na hora o chat precisa subir e não cabe junto, os embeddings passam para a CPU entre um lote e outro, sem perder trabalho.
 
 ## Desenvolvimento
 
