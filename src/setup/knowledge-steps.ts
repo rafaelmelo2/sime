@@ -27,7 +27,7 @@ export async function downloadEmbeddingModel(
     onProgress: createProgressReporter(deps.report, EMBEDDING_MODEL.file),
   });
   deps.report(
-    `Modelo de embedding verificado (${deps.device === "cpu" ? "só CPU" : "CPU com apoio da GPU"}).`,
+    `Modelo de embedding verificado (${deps.device === "cpu" ? "só CPU" : "na GPU"}).`,
   );
   return { id: EMBEDDING_MODEL.id, file: EMBEDDING_MODEL.file, device: deps.device };
 }

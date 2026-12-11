@@ -98,7 +98,7 @@ test("setup grava embedding na config e prepara o banco de conhecimento", async 
   expect(config.embedding).toEqual({
     id: "qwen3-embedding-0.6b",
     file: "Qwen3-Embedding-0.6B-Q8_0.gguf",
-    // 12 GB de VRAM no hardware falso: sobra espaço para o apoio da GPU.
+    // 12 GB de VRAM no hardware falso: acima de 4 GB os embeddings vão para a GPU.
     device: "gpu",
   });
   expect(calls.vector).toBe(1);
