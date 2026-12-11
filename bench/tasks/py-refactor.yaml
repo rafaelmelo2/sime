@@ -1,0 +1,16 @@
+id: py-refactor
+category: refactor
+fixture: py-inventory
+timeoutSeconds: 420
+prompt: |
+  Em inventory/pricing.py, o número 0.15 aparece repetido. Extraia-o para uma constante de
+  módulo chamada MARGIN_RATE e use-a nas duas funções, sem mudar o comportamento.
+checks:
+  - kind: file-matches
+    path: inventory/pricing.py
+    pattern: ^MARGIN_RATE\s*(:\s*float\s*)?=\s*0\.15\s*$
+  - kind: file-not-matches
+    path: inventory/pricing.py
+    pattern: 0\.15[\s\S]*0\.15
+  - kind: command
+    run: python3 -B -m unittest tests.test_pricing

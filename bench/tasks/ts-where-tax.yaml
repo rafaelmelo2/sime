@@ -1,0 +1,10 @@
+id: ts-where-tax
+category: code-question
+fixture: ts-shop
+prompt: |
+  Neste projeto, em que arquivo e em qual função o imposto é somado ao total do pedido?
+checks:
+  - kind: answer-matches
+    pattern: totals\.ts
+  - kind: answer-matches
+    pattern: withTax

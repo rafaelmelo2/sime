@@ -1,0 +1,16 @@
+id: py-add-function
+category: add-feature
+fixture: py-inventory
+timeoutSeconds: 420
+prompt: |
+  Adicione em inventory/report.py a função `low_stock(items: list[Item], threshold: int) -> list[str]`,
+  que devolve os ids dos itens com quantidade abaixo de `threshold`, em ordem alfabética.
+  Adicione um teste para ela em tests/test_report.py.
+checks:
+  - kind: file-matches
+    path: tests/test_report.py
+    pattern: low_stock
+  - kind: command
+    run: python3 -B -m unittest tests.test_report tests.test_bench_low_stock
+    inject:
+      tests/test_bench_low_stock.py: hidden/py_low_stock.py

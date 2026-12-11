@@ -1,0 +1,17 @@
+id: ts-add-function
+category: add-feature
+fixture: ts-shop
+timeoutSeconds: 420
+prompt: |
+  Adicione em src/format.ts uma função exportada `slugify(text: string): string` que transforma
+  um texto em slug: letras minúsculas, sem acentos, palavras separadas por um hífen, sem hífen
+  no começo nem no fim e sem hífens repetidos. Exemplo: "Tinta Branca 3,6 L" vira
+  "tinta-branca-3-6-l". Adicione testes para ela em tests/format.test.ts.
+checks:
+  - kind: file-matches
+    path: tests/format.test.ts
+    pattern: slugify
+  - kind: command
+    run: bun test tests/format.test.ts tests/bench-slugify.test.ts
+    inject:
+      tests/bench-slugify.test.ts: hidden/ts-slugify.test.ts

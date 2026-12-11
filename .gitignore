@@ -3,3 +3,8 @@ dist/
 .env
 *.log
 coverage/
+
+# Benchmark local: resultados por máquina e caches dos fixtures
+bench/results/
+bench/.work/
+__pycache__/

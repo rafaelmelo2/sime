@@ -1,0 +1,37 @@
+data,regiao,produto,valor
+2026-01-01,Centro-Oeste,Chave de fenda,640.40
+2026-01-02,Sul,Martelo,120.58
+2026-01-08,Norte,Martelo,522.67
+2026-01-09,Sudeste,Chave de fenda,231.96
+2026-01-18,Centro-Oeste,Martelo,547.82
+2026-01-19,Nordeste,"Tinta branca 3,6 L",736.11
+2026-01-21,Norte,Martelo,61.51
+2026-01-23,Sudeste,Pincel largo,229.58
+2026-01-24,Nordeste,Martelo,621.96
+2026-02-08,Sul,"Tinta branca 3,6 L",887.29
+2026-02-11,Sudeste,"Tinta branca 3,6 L",173.71
+2026-02-12,Sul,"Tinta branca 3,6 L",734.13
+2026-02-13,Centro-Oeste,Martelo,348.72
+2026-02-13,Sudeste,Martelo,514.75
+2026-02-23,Centro-Oeste,Martelo,79.41
+2026-02-24,Norte,Pincel largo,501.16
+2026-02-25,Nordeste,"Tinta branca 3,6 L",127.90
+2026-02-27,Nordeste,"Tinta branca 3,6 L",536.52
+2026-03-06,Nordeste,Chave de fenda,180.53
+2026-03-12,Norte,Chave de fenda,616.35
+2026-03-13,Centro-Oeste,"Tinta branca 3,6 L",429.93
+2026-03-13,Centro-Oeste,"Tinta branca 3,6 L",890.99
+2026-03-21,Sul,Chave de fenda,628.77
+2026-03-23,Sudeste,Martelo,563.85
+2026-03-27,Norte,Martelo,236.98
+2026-03-27,Sul,"Tinta branca 3,6 L",179.88
+2026-03-28,Nordeste,Chave de fenda,785.18
+2026-04-02,Centro-Oeste,"Tinta branca 3,6 L",385.00
+2026-04-03,Sul,Chave de fenda,825.30
+2026-04-05,Centro-Oeste,Chave de fenda,680.69
+2026-04-05,Sudeste,Pincel largo,118.18
+2026-04-14,Norte,Pincel largo,351.32
+2026-04-16,Sudeste,Pincel largo,800.83
+2026-04-18,Sul,"Tinta branca 3,6 L",682.43
+2026-04-19,Norte,"Tinta branca 3,6 L",222.86
+2026-04-21,Nordeste,Pincel largo,162.87

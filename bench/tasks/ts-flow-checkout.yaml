@@ -1,0 +1,13 @@
+id: ts-flow-checkout
+category: flow
+fixture: ts-shop
+prompt: |
+  Explique o fluxo de `checkout` em src/orders/checkout.ts até o recibo ficar pronto: quais
+  funções são chamadas, em que ordem, e onde entram frete e imposto.
+checks:
+  - kind: answer-order
+    patterns: [reserveStock, computeTotal, formatReceipt]
+  - kind: answer-matches
+    pattern: shippingFor
+  - kind: answer-matches
+    pattern: withTax

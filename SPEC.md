@@ -801,6 +801,8 @@ Métricas:
 
 Os benchmarks deverão determinar se a arquitetura multiagente entrega benefícios reais em comparação com um modelo individual.
 
+**Implementado (ADR 0010):** `sime bench [--strategy <nome>] [--tasks <filtro>] [--repeat N]` roda tarefas declarativas (`bench/tasks/*.yaml`) em cópias descartáveis de fixtures TypeScript e Python (`bench/fixtures`), pela interface `Harness` e pelos eventos, com aprovação automática só dentro da cópia e sem nuvem (chamada remota é recusada e reprova a rodada). Mede, por tarefa e no total: sucesso pelas verificações automáticas, tempo de parede, tempo até a primeira resposta, passos de modelo, chamadas e erros de ferramenta, delegações, escalonamentos, falhas de validação e os tokens do llama-server (`prompt_n`, `cache_n`, `predicted_n`). Grava `bench/results/<data>-<estratégia>.json`. Estratégia existente: `single` (o comportamento atual); novas estratégias entram pelo registro em `src/bench/strategies.ts`. Ainda não medidos: qualidade além de passa ou não passa, VRAM e RAM, custo remoto e o Opus sozinho (§19.1).
+
 ### 19.1. Meta de qualidade
 
 A meta do projeto é chegar perto da qualidade do Claude Opus usando vários modelos menores especializados que rodem em 4 GB de VRAM, escalonando para o Opus só quando necessário. A meta é expressa como "X% da taxa de sucesso do Opus a Y% do custo remoto" e medida num conjunto de tarefas próprio, comparando o sime com o Opus sozinho nas mesmas tarefas. A curva de sucesso contra fração escalonada orienta o escalonamento (§10) e a especialização (§6). A pesquisa da Fase 0 (`docs/research/local-inference.md` §4) não encontrou evidência pública de paridade com o Opus usando só modelos de 4 GB em tarefas abertas.

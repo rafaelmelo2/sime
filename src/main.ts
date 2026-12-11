@@ -6,6 +6,7 @@ import { smokeTestLocalModel } from "./app/local-runtime.ts";
 import { runParallelCommand } from "./app/parallel-command.ts";
 import { RELEASE_COMMAND, runServerRelease } from "./app/server-release.ts";
 import { startChat } from "./app/start-chat.ts";
+import { runBenchCommand } from "./bench/bench-command.ts";
 import { configureLaunch } from "./cli/launch.ts";
 import { runTerminalSetup } from "./cli/terminal-setup.ts";
 import { resolveSimePaths, type SimePaths } from "./config/paths.ts";
@@ -35,6 +36,8 @@ Uso:
   sime index [pasta]    indexa a pasta (padrão: diretório atual) sem abrir o chat
   sime parallel <n>     pedidos ao mesmo tempo no modelo local (1 a 4; padrão 1),
                         só aceito se a VRAM e a RAM livres comportam
+  sime bench [--strategy single] [--tasks <filtro>] [--repeat N] [--dir bench]
+                        roda o benchmark local (sem nuvem) e grava bench/results
   sime --version        mostra a versão`;
 
 function readOption(args: readonly string[], flag: string, example: string): string | undefined {
@@ -147,6 +150,7 @@ async function main(args: readonly string[]): Promise<void> {
   if (command === "doctor") return doctorCommand(paths);
   if (command === "index") return indexCommand(paths, args[1] ?? process.cwd());
   if (command === "parallel") return parallelCommand(paths, args[1]);
+  if (command === "bench") return runBenchCommand(paths, args.slice(1));
   if (command === "--resume") return chatCommand(paths, { id: args[1]?.trim() || null });
   if (command === "terminal-setup") return runTerminalSetup();
   if (command === RELEASE_COMMAND) return runServerRelease(paths, args.slice(1));

@@ -1,0 +1,10 @@
+id: ts-find-definition
+category: find-definition
+fixture: ts-shop
+prompt: |
+  Onde está definida a constante FREE_SHIPPING_THRESHOLD e qual é o valor dela?
+checks:
+  - kind: answer-matches
+    pattern: rules\.ts
+  - kind: answer-matches
+    pattern: (?<![\d.,])150(?![\d])

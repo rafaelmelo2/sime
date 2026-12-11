@@ -1,0 +1,3 @@
+[test]
+# Só a suíte do sime: os fixtures do benchmark têm testes que falham de propósito.
+root = "tests"

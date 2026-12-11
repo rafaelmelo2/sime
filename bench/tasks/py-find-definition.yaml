@@ -1,0 +1,10 @@
+id: py-find-definition
+category: find-definition
+fixture: py-inventory
+prompt: |
+  Onde está definida a classe StockMovement e de qual classe ela herda?
+checks:
+  - kind: answer-matches
+    pattern: models\.py
+  - kind: answer-matches
+    pattern: BaseRecord

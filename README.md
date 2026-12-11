@@ -213,6 +213,20 @@ Escolhidos pelo setup conforme a VRAM, baixados do Hugging Face com SHA-256 conf
 
 Embeddings da busca: Qwen3-Embedding-0.6B Q8_0 (639 MB). Acima de 4 GB de VRAM roda com todas as camadas na GPU (~1,2 GB; ~10x mais rápido que na CPU numa GTX 1660 Super); com 4 GB ou menos, 100% na CPU. Se na hora o chat precisa subir e não cabe junto, os embeddings passam para a CPU entre um lote e outro, sem perder trabalho. Na CPU, o embedding usa no máximo 1/4 dos núcleos lógicos (3 de 12), para a máquina continuar leve. Enquanto o modelo de chat trabalha num turno (desde a busca de contexto), a indexação de qualquer tela pausa e depois segue de onde parou.
 
+## Benchmark
+
+Mede o sime em tarefas de uso real, só com o modelo local, para comparar arquiteturas (ADR 0010):
+
+```sh
+sime bench                                   # todas as tarefas, estratégia single, 1 vez
+sime bench --strategy single --repeat 2      # cada tarefa 2 vezes
+sime bench --tasks ts-,table                 # só as tarefas cujo id ou categoria contém um dos termos
+```
+
+Rode na raiz do repositório (ou passe `--dir <pasta>` com `tasks/` e `fixtures/`). Precisa do `sime setup` feito e de nenhuma outra tela do sime aberta. O modelo carrega uma vez; cada tarefa roda numa cópia descartável (em `bench/.work`, apagada no fim) de um projeto de `bench/fixtures` (TypeScript e Python), com aprovações automáticas só dentro da cópia e a nuvem desligada: qualquer tentativa de chamar a Anthropic ou outro host fora da máquina é recusada e reprova a rodada. Sessões, memória, índice e cache do prompt do benchmark ficam numa pasta temporária, apagada no fim.
+
+Cada tarefa é um YAML em `bench/tasks` (prompt, fixture, tempo limite e verificações: comando com código de saída, regex na resposta, ordem de termos na resposta, conteúdo de arquivo, arquivo inalterado). O resultado vai para `bench/results/<data>-<estratégia>.json` (fora do git) e o terminal mostra uma tabela por tarefa e o total: sucesso, tempo de parede, tempo até a primeira resposta, passos, chamadas e erros de ferramenta, delegações, falhas de validação e os tokens do llama-server (`prompt_n` lidos, `cache_n` reaproveitados, `predicted_n` gerados).
+
 ## Desenvolvimento
 
 Ver `AGENTS.md`. Resumo: `bun install` e `bun run check`.

@@ -1,0 +1,11 @@
+id: py-flow-rollback
+category: flow
+fixture: py-inventory
+prompt: |
+  Em `process_order` (inventory/orders.py), o que acontece com as reservas já feitas quando uma
+  linha do pedido não tem estoque suficiente? Cite as funções e a exceção envolvidas.
+checks:
+  - kind: answer-matches
+    pattern: release_all
+  - kind: answer-matches
+    pattern: InsufficientStock

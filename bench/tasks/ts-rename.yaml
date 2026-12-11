@@ -1,0 +1,15 @@
+id: ts-rename
+category: refactor
+fixture: ts-shop
+timeoutSeconds: 420
+prompt: |
+  Renomeie a função `calcSubtotal` para `computeSubtotal` em todo o projeto (definição e usos).
+  Os testes de tests/totals.test.ts e tests/checkout.test.ts devem continuar passando.
+checks:
+  - kind: no-match-in-files
+    pattern: calcSubtotal
+  - kind: file-matches
+    path: src/billing/subtotal.ts
+    pattern: export function computeSubtotal
+  - kind: command
+    run: bun test tests/totals.test.ts tests/checkout.test.ts tests/shipping.test.ts tests/format.test.ts

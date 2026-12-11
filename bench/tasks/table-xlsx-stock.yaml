@@ -1,0 +1,13 @@
+id: table-xlsx-stock
+category: table
+fixture: ts-shop
+prompt: |
+  Na planilha data/estoque.xlsx, quantos produtos da categoria Ferramentas têm quantidade
+  abaixo de 10? Responda com o número e liste os produtos.
+checks:
+  - kind: answer-matches
+    pattern: (?<![\d.,])(4|quatro)(?![\d.,])
+  - kind: answer-matches
+    pattern: Alicate
+  - kind: answer-matches
+    pattern: Espátula

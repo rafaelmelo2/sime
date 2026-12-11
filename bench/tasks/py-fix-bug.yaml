@@ -1,0 +1,12 @@
+id: py-fix-bug
+category: fix-bug
+fixture: py-inventory
+timeoutSeconds: 420
+prompt: |
+  Um teste de tests/test_stock.py está falhando. Ache o bug no código e corrija, sem alterar
+  os testes. Confirme com `python3 -m unittest discover -s tests -t .`.
+checks:
+  - kind: file-unchanged
+    path: tests/test_stock.py
+  - kind: command
+    run: python3 -B -m unittest discover -s tests -t .

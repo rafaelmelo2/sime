@@ -1,0 +1,9 @@
+id: table-csv-sales
+category: table
+fixture: ts-shop
+prompt: |
+  Na planilha data/vendas.csv, qual foi o total de vendas (coluna valor) da região Sul em
+  março de 2026? Responda com o valor.
+checks:
+  - kind: answer-matches
+    pattern: 808[.,]65

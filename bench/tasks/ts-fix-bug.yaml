@@ -1,0 +1,12 @@
+id: ts-fix-bug
+category: fix-bug
+fixture: ts-shop
+timeoutSeconds: 420
+prompt: |
+  Os testes de tests/cart.test.ts estão falhando. Ache o bug no código e corrija.
+  Não altere os testes. Confirme rodando `bun test`.
+checks:
+  - kind: file-unchanged
+    path: tests/cart.test.ts
+  - kind: command
+    run: bun test

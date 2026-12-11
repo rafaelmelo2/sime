@@ -28,6 +28,7 @@
 | `src/permissions` | Raízes permitidas e bloqueios |
 | `src/sessions` | Log de eventos em SQLite e reconstrução da conversa |
 | `src/setup` | Hardware, catálogo, download verificado, runtime, credencial, doctor |
+| `src/bench` | Benchmark local (`sime bench`): tarefas, verificações, métricas e estratégias (ADR 0010) |
 | `src/cli` | Interface Ink; fala com o núcleo só pela interface `Harness` e pelos eventos |
 | `prompts/` | Prompts do sistema; o código só lê |
 
