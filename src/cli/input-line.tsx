@@ -1,5 +1,6 @@
 import { Box, Text, useInput } from "ink";
 import { type ReactNode, useRef, useState } from "react";
+import { ACCENT_COLOR } from "./theme.ts";
 
 const PLACEHOLDER = "Pergunte ou peça algo…";
 
@@ -39,8 +40,8 @@ export function InputLine({ isActive, onSubmit }: InputLineProps): ReactNode {
   );
 
   return (
-    <Box borderStyle="round" borderColor={isActive ? "cyan" : "gray"} paddingX={1}>
-      <Text color="cyan">{"› "}</Text>
+    <Box borderStyle="round" borderColor={isActive ? ACCENT_COLOR : "gray"} paddingX={1}>
+      <Text color={ACCENT_COLOR}>{"› "}</Text>
       <Text>{text}</Text>
       <Text inverse> </Text>
       {text === "" && <Text dimColor>{PLACEHOLDER}</Text>}

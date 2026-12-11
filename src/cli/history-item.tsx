@@ -4,6 +4,7 @@ import { formatErrorMessage } from "./error-format.ts";
 import { Markdown } from "./markdown.tsx";
 import type { PendingTool, ScreenItem } from "./screen-state.ts";
 import { SpinnerGlyph } from "./spinner.tsx";
+import { ACCENT_COLOR } from "./theme.ts";
 import { truncate } from "./tool-format.ts";
 import { useColumns } from "./use-columns.ts";
 
@@ -91,7 +92,7 @@ function UserMessage({ text }: { text: string }): ReactNode {
       marginTop={1}
       paddingLeft={1}
       borderStyle="bold"
-      borderColor="cyan"
+      borderColor={ACCENT_COLOR}
       borderTop={false}
       borderBottom={false}
       borderRight={false}
@@ -101,7 +102,11 @@ function UserMessage({ text }: { text: string }): ReactNode {
   );
 }
 
-const AGENT_MARKS: Readonly<Record<string, string>> = { "→": "cyan", "✓": "green", "✗": "red" };
+const AGENT_MARKS: Readonly<Record<string, string>> = {
+  "→": ACCENT_COLOR,
+  "✓": "green",
+  "✗": "red",
+};
 
 function AgentLine({ text }: { text: string }): ReactNode {
   const mark = text.charAt(0);
@@ -129,7 +134,7 @@ export function PlanText({ text }: { text: string }): ReactNode {
   const [title, ...tasks] = text.split("\n");
   return (
     <Box flexDirection="column" marginTop={1}>
-      <Text color="cyan" bold>
+      <Text color={ACCENT_COLOR} bold>
         {title}
       </Text>
       {tasks.map((line) => (
@@ -146,9 +151,15 @@ type HeaderProps = Readonly<{ workspace: string; modelId: string; version: strin
 export function Header({ workspace, modelId, version }: HeaderProps): ReactNode {
   const columns = useColumns();
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor="cyan" paddingX={1} width={columns}>
+    <Box
+      flexDirection="column"
+      borderStyle="round"
+      borderColor={ACCENT_COLOR}
+      paddingX={1}
+      width={columns}
+    >
       <Text>
-        <Text bold color="cyan">
+        <Text bold color={ACCENT_COLOR}>
           sime
         </Text>
         {version !== "" && <Text dimColor>{` v${version}`}</Text>}

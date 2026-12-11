@@ -1,5 +1,6 @@
 import { Text } from "ink";
 import { type ReactNode, useEffect, useState } from "react";
+import { ACCENT_COLOR } from "./theme.ts";
 
 const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const FRAME_INTERVAL_MS = 100;
@@ -16,7 +17,7 @@ function useSpinnerFrame(): string {
 export function Spinner({ label }: { label: string }): ReactNode {
   const glyph = useSpinnerFrame();
   return (
-    <Text color="cyan">
+    <Text color={ACCENT_COLOR}>
       {glyph} {label}
     </Text>
   );

@@ -6,8 +6,9 @@ import {
   parseInline,
   parseMarkdown,
 } from "./markdown-parse.ts";
+import { ACCENT_COLOR } from "./theme.ts";
 
-const HEADING_COLOR = "cyan";
+const HEADING_COLOR = ACCENT_COLOR;
 const CODE_COLOR = "yellow";
 
 function InlineText({ text }: { text: string }): ReactNode {
