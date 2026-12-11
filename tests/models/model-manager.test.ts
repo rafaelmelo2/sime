@@ -198,7 +198,7 @@ test("fila justa entre telas: a segunda espera e vê a posição", async () => {
   expect(b.events).toContainEqual({
     type: "turn.activity",
     phase: "queued",
-    message: "Na fila: 2º, outra tela do sime está usando o modelo",
+    message: "Na fila, 1 na frente: outra tela do sime está usando o modelo",
   });
   leaveA();
   (await waiting)();

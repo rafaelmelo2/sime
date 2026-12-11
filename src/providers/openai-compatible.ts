@@ -37,6 +37,7 @@ const ChunkSchema = z.object({
         delta: z
           .object({
             content: z.string().nullish(),
+            reasoning_content: z.string().nullish(),
             tool_calls: z
               .array(
                 z.object({
@@ -54,6 +55,10 @@ const ChunkSchema = z.object({
       }),
     )
     .default([]),
+  /** Com `return_progress`, o llama-server conta o prefill do prompt. */
+  prompt_progress: z
+    .object({ total: z.number(), processed: z.number(), cache: z.number().default(0) })
+    .nullish(),
   usage: z
     .object({ prompt_tokens: z.number().default(0), completion_tokens: z.number().default(0) })
     .nullish(),
@@ -143,6 +148,8 @@ export function createOpenAICompatibleProvider(options: OpenAICompatibleOptions)
       tools: request.tools.length > 0 ? request.tools.map(toOpenAITool) : undefined,
       stream: true,
       stream_options: { include_usage: true },
+      // O 4B lê o prompt a ~170 tokens/s numa GPU modesta: sem progresso, 30 s parecem travados.
+      return_progress: true,
       max_tokens: request.maxOutputTokens,
       response_format: request.responseFormat && {
         type: "json_schema",
@@ -186,7 +193,15 @@ async function* readChunks(body: ReadableStream<Uint8Array>): AsyncGenerator<Pro
     if (message.data === "[DONE]") break;
     const chunk = ChunkSchema.parse(JSON.parse(message.data));
     const choice = chunk.choices[0];
-    // reasoning_content é ignorado de propósito: o raciocínio não vai para a tela nem para o histórico.
+    if (chunk.prompt_progress) {
+      const { total, processed, cache } = chunk.prompt_progress;
+      yield { kind: "prompt_progress", processed, total: Math.max(total - cache, processed) };
+    }
+    // Raciocínio (só se o modelo pensar apesar de `enable_thinking`) vai para a tela, nunca para
+    // o histórico: sai como `reasoning_delta`, sem bloco `reasoning`.
+    if (choice?.delta?.reasoning_content) {
+      yield { kind: "reasoning_delta", text: choice.delta.reasoning_content };
+    }
     if (choice?.delta?.content) yield { kind: "text", text: choice.delta.content };
     if (choice?.delta?.tool_calls) accumulateToolCalls(calls, choice.delta.tool_calls);
     finishReason = choice?.finish_reason ?? finishReason;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { formatErrorMessage } from "../../src/cli/error-format.ts";
-import { buildStatusSegments } from "../../src/cli/status-format.ts";
+import { footerLeft, footerRight } from "../../src/cli/footer-format.ts";
 import { formatToolCall } from "../../src/cli/tool-format.ts";
 
 describe("formatToolCall", () => {
@@ -57,29 +57,33 @@ describe("formatErrorMessage", () => {
   });
 });
 
-describe("buildStatusSegments", () => {
+describe("rodapé", () => {
   const base = {
-    provider: "local",
-    modelId: "m",
+    model: "local · m",
     costUsd: 0,
     indexProgress: null,
     expandOutput: false,
+    hasApproval: false,
+    isBusy: false,
+    rowsBelow: 0,
+    flash: null,
   } as const;
 
   test("custo e indexação só aparecem quando existem", () => {
-    expect(buildStatusSegments(base)).toEqual(["local", "m", "Ctrl+O saída: não"]);
-    const full = buildStatusSegments({
+    expect(footerLeft(base)).toBe("local · m");
+    const full = footerLeft({
       ...base,
-      provider: "remote",
       costUsd: 0.5,
       indexProgress: { phase: "extraction", processed: 1, total: 2 },
     });
-    expect(full).toEqual([
-      "opus",
-      "m",
-      "US$ 0.5000",
-      "Indexando 1/2 arquivos",
-      "Ctrl+O saída: não",
-    ]);
+    expect(full).toBe("local · m · US$ 0.5000 · Indexando 1/2 arquivos");
+  });
+
+  test("a dica da direita segue o momento, e o aviso passageiro vence", () => {
+    expect(footerRight(base)).toBe("/help comandos · Ctrl+O mostra saídas");
+    expect(footerRight({ ...base, isBusy: true })).toBe("Esc interrompe");
+    expect(footerRight({ ...base, isBusy: true, rowsBelow: 12 })).toContain("12 linhas abaixo");
+    expect(footerRight({ ...base, hasApproval: true })).toBe("Esc interrompe o turno");
+    expect(footerRight({ ...base, hasApproval: true, flash: "Copiado!" })).toBe("Copiado!");
   });
 });

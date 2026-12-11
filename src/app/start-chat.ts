@@ -4,12 +4,13 @@ import { renderChat } from "../cli/render-chat.tsx";
 import type { SimePaths } from "../config/paths.ts";
 import type { Credentials, SimeConfig } from "../config/schema.ts";
 import type { SimeEvent } from "../events/types.ts";
+import type { Harness } from "../harness/types.ts";
 import { startMcpRuntime } from "../mcp/mcp-runtime.ts";
 import type { ModelManager } from "../models/model-manager.ts";
 import { createSqliteSessionStore } from "../sessions/sqlite-store.ts";
 import { assembleHarness } from "./assemble-harness.ts";
 import { startContextRuntime } from "./context-runtime.ts";
-import { exitOnSignals, once } from "./exit-signals.ts";
+import { createShutdown, exitOnSignals } from "./exit-signals.ts";
 import { createConfiguredModelManager, createManagedProviders } from "./model-manager-runtime.ts";
 import { openRunInstance, type RunInstance } from "./run-instance.ts";
 
@@ -31,30 +32,54 @@ function shouldAutoIndex(workspace: string): boolean {
  * Ao sair, o servidor de chat compartilhado só é desligado se esta for a última tela (ADR 0008).
  */
 export async function startChat(request: ChatRequest): Promise<void> {
-  process.stdout.write("Iniciando o modelo local e o índice do projeto...\n");
-  let emit: (event: SimeEvent) => void = () => {};
+  // Antes de o harness existir, os eventos do Model Manager ficam guardados: o último estado
+  // do modelo (ex.: "já carregado por outra tela") vai para a tela quando ela assinar.
+  const early = createEarlyEvents();
+  let emit: (event: SimeEvent) => void = early.record;
   const instance = openRunInstance(request.paths);
-  const manager = await createConfiguredModelManager(
-    request.paths,
-    request.config,
-    instance,
-    (event) => emit(event),
-  );
   const cleanups: Array<() => Promise<void> | void> = [];
-  const stopAll = once(async () => {
-    // A lease sai primeiro: assim duas telas fechando juntas não esperam uma pela outra.
-    instance.close();
-    for (const cleanup of cleanups) await cleanup();
-    await manager.release();
+  let manager: ModelManager | null = null;
+  // A lease sai primeiro: assim duas telas fechando juntas não esperam uma pela outra.
+  const stopAll = createShutdown({
+    closeInstance: () => instance.close(),
+    silenceEvents: () => {
+      emit = () => {};
+    },
+    cleanups,
+    releaseModels: async () => {
+      await manager?.release();
+    },
   });
   exitOnSignals(stopAll);
   try {
-    await runChat(request, manager, instance, cleanups, (next) => {
-      emit = next;
+    // A tela abre já e mostra "Iniciando…" enquanto o modelo e o índice sobem.
+    await renderChat(async () => {
+      const created = await createConfiguredModelManager(
+        request.paths,
+        request.config,
+        instance,
+        (event) => emit(event),
+      );
+      manager = created;
+      const harness = await runChat(request, created, instance, cleanups, (next) => {
+        emit = next;
+      });
+      return { harness, initialEvents: early.snapshot() };
     });
   } finally {
     await stopAll();
   }
+}
+
+/** Guarda o último evento de modelo emitido antes de a tela existir. */
+function createEarlyEvents() {
+  let lastModel: SimeEvent | null = null;
+  return {
+    record: (event: SimeEvent) => {
+      if (event.type.startsWith("model.")) lastModel = event;
+    },
+    snapshot: (): readonly SimeEvent[] => (lastModel ? [lastModel] : []),
+  };
 }
 
 async function runChat(
@@ -63,7 +88,7 @@ async function runChat(
   instance: RunInstance,
   cleanups: Array<() => Promise<void> | void>,
   setEmit: (emit: (event: SimeEvent) => void) => void,
-): Promise<void> {
+): Promise<Harness> {
   let emit: (event: SimeEvent) => void = () => {};
   const mcpWarnings: string[] = [];
   const [, context, mcp] = await Promise.all([
@@ -111,5 +136,5 @@ async function runChat(
       type: "status",
       message: "Pasta muito ampla para indexar sozinho; use /context reindex.",
     });
-  await renderChat(harness);
+  return harness;
 }

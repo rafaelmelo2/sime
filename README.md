@@ -101,7 +101,7 @@ Ao abrir, o sime indexa o diretório (código, Markdown, PDF e DOCX) em segundo 
 ### Modelo em repouso e várias telas
 
 - **Fechar o sime desliga o modelo.** Ctrl+C, `/exit`, `kill` ou fechar o terminal liberam a VRAM, a menos que outra tela do sime ainda esteja aberta.
-- **Várias telas, um modelo.** Abrir o `sime` em outra pasta usa o servidor de chat já carregado, sem subir outro. Os pedidos das telas entram numa fila por ordem de chegada; a tela que espera mostra a posição ("Na fila: 2º"). O estado fica em `~/.sime/run`.
+- **Várias telas, um modelo.** Abrir o `sime` em outra pasta usa o servidor de chat já carregado, sem subir outro. Os pedidos das telas entram numa fila por ordem de chegada; a tela que espera mostra a posição ("Na fila, 1 na frente"). O estado fica em `~/.sime/run`.
 - **Repouso.** Sem turno em andamento e sem ninguém digitando por `localModel.idleUnloadSeconds` (padrão 30; 0 desliga), o modelo é descarregado. Ao começar a digitar, ele já volta a carregar em segundo plano.
 - **Paralelismo (opcional).** `sime parallel 2` deixa o servidor atender 2 pedidos ao mesmo tempo (até 4). Cada pedido extra reserva a janela inteira de novo (~22 MB por mil tokens no 4B), então o comando só aceita se a VRAM livre (ou a RAM, sem GPU) comporta, e diz quanto precisa e quanto há. O sime nunca aumenta isso sozinho; se na hora de carregar não couber, atende 1 por vez e avisa. `sime parallel 1` volta ao padrão.
 

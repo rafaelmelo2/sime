@@ -6,6 +6,8 @@ import type { PermissionDecision } from "../../src/permissions/policy.ts";
 
 export type FakeHarness = Harness & {
   calls: string[];
+  /** Quantas vezes a tela avisou digitação (acorda o modelo). */
+  activityCount: () => number;
   setBusy: (isBusy: boolean) => void;
   setUsage: (totals: UsageTotals) => void;
   agents: AgentDefinition[];
@@ -17,6 +19,7 @@ export function createFakeHarness(): FakeHarness {
   const bus = createEventBus();
   const calls: string[] = [];
   let isBusy = false;
+  let activity = 0;
   let usage = emptyUsageTotals();
   const agents: AgentDefinition[] = [];
   const agentWarnings: string[] = [];
@@ -34,6 +37,7 @@ export function createFakeHarness(): FakeHarness {
   return {
     bus,
     calls,
+    activityCount: () => activity,
     agents,
     agentWarnings,
     permissions,
@@ -48,7 +52,9 @@ export function createFakeHarness(): FakeHarness {
       bus.emit({ type: "user.message", text });
     },
     cancelTurn: () => calls.push("cancel"),
-    notifyUserActivity: () => {},
+    notifyUserActivity: () => {
+      activity += 1;
+    },
     resolveApproval: (id, decision) => calls.push(`approval:${id}:${decision}`),
     toolContextBase: () => ({
       workspaceRoot: "/tmp/ws",

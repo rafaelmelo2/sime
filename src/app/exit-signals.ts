@@ -27,3 +27,26 @@ export function exitOnSignals(cleanup: () => Promise<void>): void {
       void cleanup().finally(() => process.exit(EXIT_BY_SIGNAL));
     });
 }
+
+export type ShutdownSteps = Readonly<{
+  /** Solta a lease desta tela (vem antes de tudo, ADR 0008). */
+  closeInstance: () => void;
+  /** Para de repassar eventos do núcleo para o harness (sessão, tela). */
+  silenceEvents: () => void;
+  cleanups: ReadonlyArray<() => Promise<void> | void>;
+  /** Solta o modelo; pode emitir `model.unloaded`. */
+  releaseModels: () => Promise<void>;
+}>;
+
+/**
+ * Encerramento em ordem. Os eventos são silenciados antes das limpezas: o `model.unloaded`
+ * do `releaseModels` chegava depois de a sessão fechar e terminava em "Database has closed".
+ */
+export function createShutdown(steps: ShutdownSteps): () => Promise<void> {
+  return once(async () => {
+    steps.closeInstance();
+    steps.silenceEvents();
+    for (const cleanup of steps.cleanups) await cleanup();
+    await steps.releaseModels();
+  });
+}

@@ -167,7 +167,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
       emit({
         type: "turn.activity",
         phase: "queued",
-        message: `Na fila: ${position}º, outra tela do sime está usando o modelo`,
+        message: `Na fila, ${position - 1} na frente: outra tela do sime está usando o modelo`,
       }),
     ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
   });

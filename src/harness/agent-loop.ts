@@ -97,12 +97,33 @@ async function streamStep(
       options.bus.emit({ type: "assistant.reasoning.delta", text: event.text });
     } else if (event.kind === "tool_call") calls.push(event.call);
     else if (event.kind === "reasoning") reasoning.push(event.block);
+    else if (event.kind === "prompt_progress")
+      reportPromptProgress(options, event, (next) => {
+        phase = next;
+      });
     else {
       stopReason = event.stopReason;
       recordUsage(options, event.usage);
     }
   }
   return { text, calls, reasoning, stopReason };
+}
+
+/** Progresso do prefill: cada lote lido vira uma atualização; lido tudo, volta a "aguardando". */
+function reportPromptProgress(
+  options: RunTurnOptions,
+  progress: Extract<ProviderStreamEvent, { kind: "prompt_progress" }>,
+  setPhase: (phase: TurnPhase) => void,
+): void {
+  const done = progress.total <= 0 || progress.processed >= progress.total;
+  const percent = done ? 100 : Math.floor((progress.processed / progress.total) * 100);
+  const phase: TurnPhase = done ? "waiting-model" : "reading-prompt";
+  setPhase(phase);
+  options.bus.emit({
+    type: "turn.activity",
+    phase,
+    message: done ? "Gerando a resposta" : `Lendo o pedido · ${percent}%`,
+  });
 }
 
 async function executeCall(options: RunTurnOptions, call: ToolCall): Promise<ToolMessage> {

@@ -51,7 +51,7 @@ describe("App", () => {
       summary: "ls",
     });
     await settle();
-    expect(app.lastFrame()).toContain("a sempre neste projeto");
+    expect(app.lastFrame()).toContain("a Sim, sempre neste projeto");
     app.stdin.write("a");
     await settle();
     expect(harness.calls).toContain("approval:ap2:always");

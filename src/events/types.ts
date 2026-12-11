@@ -51,7 +51,8 @@ export type SimeEvent =
   | { type: "approval.resolved"; approvalId: string; approved: boolean }
   | { type: "turn.cancelled" }
   | { type: "turn.failed"; message: string }
-  | { type: "status"; message: string }
+  /** `transient`: aviso passageiro; a tela mostra no rodapé por alguns segundos, fora do histórico. */
+  | { type: "status"; message: string; transient?: boolean }
   | {
       type: "context.retrieved";
       query: string;
@@ -101,6 +102,8 @@ export type TurnPhase =
   | "queued"
   | "retrieving-context"
   | "waiting-model"
+  /** O servidor local está lendo o prompt (prefill); a mensagem traz a porcentagem. */
+  | "reading-prompt"
   | "reasoning"
   | "responding"
   | "running-tool"

@@ -14,6 +14,7 @@ const server = Bun.serve({
     if (mode === "error") return new Response("modelo não carregado", { status: 503 });
     if (mode === "hang") return new Response(new ReadableStream({ start() {} }));
     return sseBody([
+      chunk({ choices: [], prompt_progress: { total: 120, processed: 60, cache: 20 } }),
       chunk({ choices: [{ delta: { reasoning_content: "pensando" } }] }),
       chunk({ choices: [{ delta: { content: "Olá" } }] }),
       chunk({
@@ -72,10 +73,14 @@ const request = (signal = new AbortController().signal): ChatRequest => ({
   signal,
 });
 
-test("acumula tool_calls, ignora reasoning e mapeia mensagens", async () => {
+test("acumula tool_calls, raciocínio só para a tela, progresso do prompt e mensagens", async () => {
   mode = "tools";
   const events = await collect(provider.streamChat(request()));
   expect(events).toEqual([
+    // O que veio do cache não conta como leitura: 60 de 100.
+    { kind: "prompt_progress", processed: 60, total: 100 },
+    // Só o delta: sem bloco `reasoning`, o raciocínio nunca entra no histórico.
+    { kind: "reasoning_delta", text: "pensando" },
     { kind: "text", text: "Olá" },
     { kind: "tool_call", call: { id: "c1", name: "read_file", input: { path: "a" } } },
     { kind: "tool_call", call: { id: "c2", name: "list_dir", input: "{oops" } },
@@ -88,6 +93,7 @@ test("acumula tool_calls, ignora reasoning e mapeia mensagens", async () => {
   expect(received.stream).toBe(true);
   expect(received.chat_template_kwargs).toEqual({ enable_thinking: false });
   expect(received.stream_options).toEqual({ include_usage: true });
+  expect(received.return_progress).toBe(true);
   const messages = received.messages as Record<string, unknown>[];
   expect(messages[2]).toMatchObject({
     role: "assistant",

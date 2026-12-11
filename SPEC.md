@@ -525,7 +525,7 @@ Eventos relevantes:
 - assistant.message
 - memory.updated
 
-Também existem `context.retrieved` (referências do contexto entregue ao modelo, sem o texto dos trechos), `index.progress` (só na tela, não persistido), `approval.resolved`, `turn.cancelled` e `turn.failed`. Só para a tela, sem persistir: `model.loading` (o modelo local está subindo), `assistant.reasoning.delta` (raciocínio do provedor remoto em streaming; o local roda sem raciocínio) e `turn.activity` (fase do turno: na fila, buscando contexto, aguardando o modelo, raciocinando, escrevendo, executando ferramenta, aguardando aprovação e pronto). `model.loading`, `model.loaded` e `model.unloaded` trazem o motivo legível e também chegam quando outra tela do sime muda o servidor compartilhado.
+Também existem `context.retrieved` (referências do contexto entregue ao modelo, sem o texto dos trechos), `index.progress` (só na tela, não persistido), `approval.resolved`, `turn.cancelled` e `turn.failed`. Só para a tela, sem persistir: `model.loading` (o modelo local está subindo), `assistant.reasoning.delta` (raciocínio em streaming; o local roda sem raciocínio e, se mandar, só vai para a tela) e `turn.activity` (fase do turno: na fila, buscando contexto, aguardando o modelo, lendo o pedido (prefill do servidor local, com porcentagem), raciocinando, escrevendo, executando ferramenta, aguardando aprovação e pronto). `model.loading`, `model.loaded` e `model.unloaded` trazem o motivo legível e também chegam quando outra tela do sime muda o servidor compartilhado.
 
 O registro deverá permitir reconstruir execuções, investigar falhas e retomar sessões.
 

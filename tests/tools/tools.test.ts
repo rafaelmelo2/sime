@@ -42,6 +42,34 @@ describe("registry", () => {
     expect(outcome).toEqual({ ok: false, output: "O usuário negou a execução de write_file." });
     expect(await Bun.file(join(root, "a.txt")).exists()).toBe(false);
   });
+
+  test("aprovação de escrita mostra caminho, tamanho e as primeiras linhas", async () => {
+    const root = makeWorkspace();
+    const asked: string[] = [];
+    const content = Array.from({ length: 9 }, (_, index) => `linha ${index + 1}`).join("\n");
+    await registry.execute(
+      "write_file",
+      { path: "notas.md", content },
+      {
+        ...makeContext(root),
+        requestApproval: async (request) => {
+          asked.push(request.summary);
+          return false;
+        },
+      },
+    );
+    const [summary = ""] = asked;
+    expect(summary.split("\n")).toEqual([
+      `Criar ${join(root, "notas.md")} (${content.length} bytes)`,
+      "│ linha 1",
+      "│ linha 2",
+      "│ linha 3",
+      "│ linha 4",
+      "│ linha 5",
+      "│ linha 6",
+      "… (+3 linhas)",
+    ]);
+  });
 });
 
 describe("read_file", () => {

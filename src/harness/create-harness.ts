@@ -250,6 +250,8 @@ export function createHarness(options: HarnessOptions): Harness {
       bus.emit({
         type: "status",
         message: `Indexação concluída em ${seconds}s: ${report.scanned} arquivos verificados, ${report.updated} atualizados, ${report.removed} removidos, ${report.failed.length} com falha.`,
+        // Sem falhas, é só um aviso de rotina: não precisa ficar na conversa.
+        transient: report.failed.length === 0,
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);

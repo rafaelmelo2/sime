@@ -11,20 +11,33 @@ import {
 } from "./agent-format.ts";
 import { formatToolCall, OUTPUT_MAX_LENGTH, truncate } from "./tool-format.ts";
 
+export type HeaderVariant = "welcome" | "compact";
+
+/** `summary`: linha discreta de fim de turno ("Pronto em 38s"). */
+export type TextKind = "user" | "assistant" | "notice" | "error" | "agent" | "plan" | "summary";
+
 export type ScreenItem =
   | Readonly<{
       id: number;
-      kind: "user" | "assistant" | "notice" | "error" | "agent" | "plan";
+      kind: TextKind;
       text: string;
     }>
-  | Readonly<{ id: number; kind: "header"; workspace: string; modelId: string }>
+  | Readonly<{
+      id: number;
+      kind: "header";
+      workspace: string;
+      modelId: string;
+      /** `welcome` só na abertura do sime; `/new` e `/resume` ganham uma linha curta. */
+      variant: HeaderVariant;
+    }>
   | Readonly<{
       id: number;
       kind: "tool";
       tool: string;
       summary: string;
       ok: boolean;
-      output: string | null;
+      /** Sempre guardada (cortada); a tela mostra só com Ctrl+O ligado. */
+      output: string;
       /** Chamada de subagente: aparece recuada sob a linha do agente. */
       isNested: boolean;
     }>;
@@ -39,7 +52,7 @@ export type PendingApproval = Readonly<{ approvalId: string; tool: string; summa
 
 export type ScreenState = Readonly<{
   history: readonly ScreenItem[];
-  /** Muda quando a sessão troca, para o <Static> recomeçar do zero. */
+  /** Muda quando a sessão troca: a conversa recomeça do zero (e a rolagem volta ao fim). */
   epoch: number;
   streaming: string;
   pendingTools: readonly PendingTool[];
@@ -54,8 +67,8 @@ export type ScreenState = Readonly<{
 
 export type ScreenAction =
   | Readonly<{ kind: "event"; event: SimeEvent }>
-  | Readonly<{ kind: "header"; workspace: string; modelId: string }>
-  | Readonly<{ kind: "notice"; text: string }>
+  | Readonly<{ kind: "header"; workspace: string; modelId: string; variant: HeaderVariant }>
+  | Readonly<{ kind: "notice" | "summary"; text: string }>
   | Readonly<{ kind: "toggle-output" }>;
 
 export function createScreenState(): ScreenState {
@@ -72,23 +85,28 @@ export function createScreenState(): ScreenState {
   };
 }
 
-type TextKind = "user" | "assistant" | "notice" | "error" | "agent" | "plan";
-
 function addText(state: ScreenState, kind: TextKind, text: string): ScreenState {
   const item: ScreenItem = { id: state.nextId, kind, text };
   return { ...state, history: [...state.history, item], nextId: state.nextId + 1 };
 }
 
-function addHeader(state: ScreenState, workspace: string, modelId: string): ScreenState {
-  const item: ScreenItem = { id: state.nextId, kind: "header", workspace, modelId };
+function addHeader(
+  state: ScreenState,
+  action: Extract<ScreenAction, { kind: "header" }>,
+): ScreenState {
+  const { workspace, modelId, variant } = action;
+  const item: ScreenItem = { id: state.nextId, kind: "header", workspace, modelId, variant };
   return { ...state, history: [...state.history, item], nextId: state.nextId + 1 };
 }
 
 export function reduceScreen(state: ScreenState, action: ScreenAction): ScreenState {
-  if (action.kind === "header") return addHeader(state, action.workspace, action.modelId);
-  if (action.kind === "notice") return addText(state, "notice", action.text);
+  if (action.kind === "header") return addHeader(state, action);
+  if (action.kind === "notice" || action.kind === "summary") {
+    return addText(state, action.kind, action.text);
+  }
   if (action.kind === "toggle-output") return { ...state, expandOutput: !state.expandOutput };
-  return reduceEvent(state, action.event);
+  if (action.kind === "event") return reduceEvent(state, action.event);
+  return state;
 }
 
 function reduceEvent(state: ScreenState, event: SimeEvent): ScreenState {
@@ -111,10 +129,8 @@ function reduceEvent(state: ScreenState, event: SimeEvent): ScreenState {
       return addText({ ...state, streaming: "" }, "assistant", event.text);
     case "transcript.replayed":
       return event.entries.reduce((next, entry) => addText(next, entry.role, entry.text), state);
-    case "model.loaded":
-      return addText(state, "notice", `Modelo carregado: ${event.modelId}`);
     case "status":
-      return addText(state, "notice", event.message);
+      return event.transient ? state : addText(state, "notice", event.message);
     case "index.progress":
       return { ...state, indexProgress: event.phase === "done" ? null : event };
     case "turn.cancelled":
@@ -200,8 +216,7 @@ function completeTool(
     tool: event.tool,
     summary: called?.summary ?? "",
     ok: event.ok,
-    // A saída é fixada na conclusão: itens do <Static> não re-renderizam ao alternar Ctrl+O.
-    output: state.expandOutput ? truncate(event.output, OUTPUT_MAX_LENGTH) : null,
+    output: truncate(event.output, OUTPUT_MAX_LENGTH),
     isNested: event.agentRunId !== undefined,
   };
   return {

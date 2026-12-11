@@ -38,6 +38,8 @@ export type ProviderStreamEvent =
   | { kind: "reasoning"; block: ReasoningBlock }
   /** Pedaço do raciocínio em streaming, só para exibir; o bloco completo vem em `reasoning`. */
   | { kind: "reasoning_delta"; text: string }
+  /** Quanto do prompt o servidor local já leu (prefill), só para a tela mostrar progresso. */
+  | { kind: "prompt_progress"; processed: number; total: number }
   | { kind: "done"; stopReason: StopReason; usage: TokenUsage };
 
 /** Cache de prompt: leitura e escrita são tokens de entrada cobrados à parte (0 no modelo local). */

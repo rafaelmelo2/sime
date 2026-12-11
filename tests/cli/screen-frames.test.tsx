@@ -56,10 +56,10 @@ test("conversa completa renderiza os elementos novos", async () => {
     "Ler src/calc.ts",
     "✗ Executar bun test",
     "contextTokens",
-    "n negar",
-    "Pergunte ou peça algo…",
-    "Trabalhando…",
-    "ts\n",
+    "n Não",
+    "Aguardando sua aprovação",
+    "Esc interrompe o turno",
+    "│ ts\n",
   ]) {
     expect(frame).toContain(text.trim());
   }
