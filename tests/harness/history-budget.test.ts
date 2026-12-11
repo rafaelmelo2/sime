@@ -4,6 +4,7 @@ import {
   fitHistoryToBudget,
   omitOldToolOutputs,
   omittedToolOutput,
+  trimOldContexts,
 } from "../../src/harness/history-budget.ts";
 import type { ChatMessage } from "../../src/providers/types.ts";
 
@@ -82,5 +83,27 @@ describe("fitHistoryToBudget", () => {
   test("omitOldToolOutputs é idempotente", () => {
     const once = omitOldToolOutputs(conversation(4));
     expect(omitOldToolOutputs(once)).toEqual(once);
+  });
+
+  test("acima do orçamento, contextos antigos saem de uma vez até a metade, do mais antigo", () => {
+    const context = "y".repeat(4000);
+    const messages: ChatMessage[] = [0, 1, 2, 3].flatMap((index) => [
+      { role: "user", content: `pedido ${index}`, retrievedContext: context },
+      { role: "assistant", content: `resposta ${index}`, toolCalls: [] },
+    ]);
+    const total = estimateHistoryTokens(messages);
+    expect(trimOldContexts(messages, total)).toEqual(messages);
+    const trimmed = trimOldContexts(messages, total - 100);
+    const contexts = trimmed.map((m) => (m.role === "user" ? m.retrievedContext : "-"));
+    expect(contexts).toEqual([undefined, "-", undefined, "-", undefined, "-", context, "-"]);
+    expect(estimateHistoryTokens(trimmed)).toBeLessThanOrEqual((total - 100) / 2);
+    // Guardado no histórico, o turno seguinte (com um contexto novo) cabe sem cortar de novo.
+    const next: ChatMessage[] = [
+      ...trimmed,
+      { role: "user", content: "pedido 4", retrievedContext: context },
+    ];
+    expect(trimOldContexts(next, total - 100)).toEqual(next);
+    // O da última mensagem nunca sai, mesmo sem caber.
+    expect(trimOldContexts(messages, 1).at(-2)).toMatchObject({ retrievedContext: context });
   });
 });

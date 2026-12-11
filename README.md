@@ -71,7 +71,7 @@ O `sime` sobe o modelo local sozinho e abre o chat. Dentro do chat:
 |---|---|
 | `/help` | Lista de comandos |
 | `/new` | Nova conversa |
-| `/resume` | Lista e retoma conversas deste diretório |
+| `/resume` | Abre a escolha de conversas desta pasta (↑/↓, Enter, Esc; Ctrl+A mostra todas as pastas); `/resume 2` retoma a 2ª |
 | `/model local` ou `/model opus` | Troca entre o modelo local e o Claude Opus |
 | `/status` | Sessão, workspace, modelo e custo da sessão |
 | `/cost` | Tokens por provedor (entrada, saída, cache) e custo da sessão em US$, com 4 casas |
@@ -86,9 +86,16 @@ A tela ocupa o terminal inteiro, com a entrada sempre embaixo:
 
 - **Rolar:** roda do mouse, `PgUp`/`PgDn`, `Home`/`End`. Rolando para cima, o que chega não tira você do lugar; `End` volta ao fim.
 - **Copiar:** arraste com o mouse e solte; o texto vai para a área de transferência sem bordas nem quebras artificiais e o rodapé mostra "Copiado!". No Windows Terminal, `Shift` + arrastar ainda faz a seleção nativa do terminal.
-- **Escrever enquanto ele trabalha:** `Enter` põe a mensagem na fila; ela sai quando o turno termina. `Esc` interrompe o turno e devolve a fila para a entrada.
+- **Comandos:** `/` no começo da entrada abre a lista de comandos, filtrada enquanto você digita; ↑/↓ escolhe, `Tab` completa, `Enter` roda, `Esc` fecha.
+- **Escrever enquanto ele trabalha:** `Enter` põe a mensagem na fila; ela sai quando o turno termina. `Ctrl+Enter` envia agora (interrompe o turno). `Esc` interrompe o turno e devolve a fila para a entrada.
+- **Várias linhas:** `Shift+Enter` (ou `\` + `Enter`, que funciona em qualquer terminal) quebra a linha; a entrada cresce até um terço da janela e rola. Setas, `Home`/`End`, `Ctrl+U`, `Ctrl+W` e `Ctrl+Backspace` (apaga a palavra) funcionam como no shell.
+- **Agentes:** com subagentes rodando, cada um aparece numa linha abaixo da entrada, com o que está fazendo e há quanto tempo.
 - **Acompanhar:** a linha acima da entrada diz o que está acontecendo e há quantos segundos; o rodapé mostra o estado do modelo.
-- `Ctrl+O` mostra ou esconde a saída das ferramentas. `Ctrl+C` duas vezes sai; ao sair, o terminal volta ao normal com o id da sessão para `/resume`.
+- `Ctrl+O` mostra ou esconde a saída das ferramentas. `Ctrl+C` duas vezes sai; ao sair, o terminal volta ao normal com o comando para voltar à conversa (`sime --resume <id>`).
+
+`sime --resume <id>` abre direto uma conversa (o id inteiro ou o começo dele, na pasta dela); `sime --resume` sem id abre a escolha.
+
+**Shift+Enter e Ctrl+Enter no Windows Terminal.** O sime pede ao terminal o protocolo de teclado do kitty, em que essas teclas chegam diferentes do Enter. Se no seu Windows Terminal elas ainda se comportarem como Enter, rode `sime terminal-setup`: ele mostra o que vai mudar, pede confirmação, faz backup do `settings.json` e acrescenta dois atalhos (Shift+Enter manda ESC+Enter; Ctrl+Enter manda `ESC[13;5u`), sem mexer nos seus.
 
 Sem terminal interativo (entrada ou saída redirecionada), o `sime` roda em modo simples: uma mensagem por linha, respostas em texto corrido.
 
@@ -103,6 +110,7 @@ Ao abrir, o sime indexa o diretório (código, Markdown, PDF e DOCX) em segundo 
 - **Fechar o sime desliga o modelo.** Ctrl+C, `/exit`, `kill` ou fechar o terminal liberam a VRAM, a menos que outra tela do sime ainda esteja aberta.
 - **Várias telas, um modelo.** Abrir o `sime` em outra pasta usa o servidor de chat já carregado, sem subir outro. Os pedidos das telas entram numa fila por ordem de chegada; a tela que espera mostra a posição ("Na fila, 1 na frente"). O estado fica em `~/.sime/run`.
 - **Repouso.** Sem turno em andamento e sem ninguém digitando por `localModel.idleUnloadSeconds` (padrão 30; 0 desliga), o modelo é descarregado. Ao começar a digitar, ele já volta a carregar em segundo plano.
+- **Conversa salva no disco.** Antes de o modelo entrar em repouso (ou trocar de modo, ou a última tela fechar), o sime salva o que o modelo já leu da conversa em `~/.sime/cache/prompt` e o restaura em décimos de segundo no próximo pedido, em vez de reler tudo (~35 s numa GTX 1660 SUPER). Com duas telas, cada troca salva a conversa de uma e restaura a da outra. As instruções fixas (ferramentas e prompt do sistema do projeto) são lidas uma vez, quando você começa a digitar, e reaproveitadas em toda conversa nova. Ficam as 5 conversas mais recentes e 3 prefixos; o resto é apagado sozinho. Não vale com `sime parallel` acima de 1 nem na janela longa (ADR 0009).
 - **Paralelismo (opcional).** `sime parallel 2` deixa o servidor atender 2 pedidos ao mesmo tempo (até 4). Cada pedido extra reserva a janela inteira de novo (~22 MB por mil tokens no 4B), então o comando só aceita se a VRAM livre (ou a RAM, sem GPU) comporta, e diz quanto precisa e quanto há. O sime nunca aumenta isso sozinho; se na hora de carregar não couber, atende 1 por vez e avisa. `sime parallel 1` volta ao padrão.
 
 ## Web, planilhas e documentos
@@ -184,6 +192,7 @@ Tudo fica em `~/.sime` (ou em `$SIME_HOME`), menos o executável. O `sime setup`
 | Modelo de embeddings | `~/.sime/models` | 640 MB |
 | Navegador (Chromium) | `~/.sime/runtime/chromium` | 291 MB (131 MB baixados) |
 | Pacotes baixados | `~/.sime/cache/downloads` | até o tamanho dos pacotes |
+| Conversas salvas do modelo local (0600) | `~/.sime/cache/prompt` | medido 2,9 GB com 5 conversas e 3 prefixos (~250 MB por prefixo, 0,3 a 0,75 GB por conversa); teto teórico ~12 GB (conversa de 32k com os 32 checkpoints do servidor, ~2,2 GB cada) |
 | Config e credencial (0600) | `~/.sime/config` | poucos KB |
 | Sessões, índices e memória | `~/.sime/sessions`, `~/.sime/knowledge`, `~/.sime/memory` | crescem com o uso |
 | Logs e estado das telas abertas | `~/.sime/logs`, `~/.sime/run` | pequenos |

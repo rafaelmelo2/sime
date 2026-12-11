@@ -22,6 +22,8 @@ export type SimePaths = Readonly<{
   sessionsDb: string;
   cache: string;
   downloads: string;
+  /** Estado salvo do slot do llama-server por conversa e prefixos aquecidos (ADR 0009). */
+  promptCache: string;
   logs: string;
   /** Índices do Context Engine, um banco por workspace. */
   knowledge: string;
@@ -52,6 +54,7 @@ export function resolveSimePaths(env: Record<string, string | undefined> = proce
     sessionsDb: join(sessions, "sessions.db"),
     cache,
     downloads: join(cache, "downloads"),
+    promptCache: join(cache, "prompt"),
     logs: join(root, "logs"),
     knowledge: join(root, "knowledge"),
     memory: join(root, "memory"),

@@ -101,7 +101,8 @@ async function runChat(
       instance,
       watch: shouldAutoIndex(request.workspace) ? "auto" : "off",
       onProgress: (progress) => emit({ type: "index.progress", ...progress }),
-      onWarning: (message) => emit({ type: "status", message }),
+      // Avisos do índice e dos embeddings em funcionamento: rodapé, não conversa.
+      onWarning: (message) => emit({ type: "status", message, transient: true }),
     }),
     startMcpRuntime({
       configFile: request.paths.mcpFile,
@@ -125,6 +126,7 @@ async function runChat(
       beginTurn: manager.beginTurn,
       pauseTurn: manager.pauseTurn,
       notifyActivity: manager.notifyActivity,
+      setConversation: manager.setConversation,
     },
   });
   emit = (event) => harness.bus.emit(event);

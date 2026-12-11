@@ -27,6 +27,8 @@ export type LlamaServerOptions = Readonly<{
   parallelSlots?: number;
   /** Sessão própria (setsid): sobrevive à instância que o criou e ao terminal fechado (ADR 0008). */
   detached?: boolean;
+  /** Pasta onde o servidor salva e restaura o estado do slot (`--slot-save-path`, ADR 0009). */
+  slotSavePath?: string;
   /** Chamado assim que o processo existe, antes de ficar pronto. */
   onSpawn?: (pid: number) => void;
   /** Abortado durante a espera pelo /health: encerra o processo e rejeita (o sime está saindo). */
@@ -58,7 +60,15 @@ async function findFreePort(): Promise<number> {
  * sem perder velocidade (ADR 0008).
  */
 const EMBEDDING_ROLE_ARGS = ["--embedding", "-ub", "512", "-b", "512"] as const;
-const CHAT_ROLE_ARGS = ["--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--jinja"] as const;
+/** Tipo do KV do chat: entra na identidade do cache salvo do slot (ADR 0009). */
+export const CHAT_KV_CACHE_TYPE = "q8_0";
+const CHAT_ROLE_ARGS = [
+  "--cache-type-k",
+  CHAT_KV_CACHE_TYPE,
+  "--cache-type-v",
+  CHAT_KV_CACHE_TYPE,
+  "--jinja",
+] as const;
 
 export function buildServerArgs(options: LlamaServerOptions, port: number): string[] {
   const layers = options.gpuLayers === -1 ? ALL_GPU_LAYERS : options.gpuLayers;
@@ -81,6 +91,7 @@ export function buildServerArgs(options: LlamaServerOptions, port: number): stri
     ...roleArgs,
     ...(options.kvOffload === false ? ["--no-kv-offload"] : []),
     ...(options.threads === undefined ? [] : ["-t", String(options.threads)]),
+    ...(options.slotSavePath === undefined ? [] : ["--slot-save-path", options.slotSavePath]),
     "--no-webui",
     "--host",
     LOOPBACK,

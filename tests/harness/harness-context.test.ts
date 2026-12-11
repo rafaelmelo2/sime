@@ -75,39 +75,93 @@ function build(engine = createFakeEngine(), contextTokens = 16_384) {
 }
 
 describe("contexto no harness", () => {
-  test("o provedor recebe o bloco; histórico e log guardam a mensagem original", async () => {
+  test("o provedor recebe o bloco; histórico e log guardam a mensagem e o contexto à parte", async () => {
     const { harness, store, requests } = build();
     await harness.sendUserMessage("como funciona a?");
     const sent = requests[0]?.at(-1);
     expect(sent?.role === "user" && sent.content).toContain("<contexto_recuperado>");
     expect(sent?.role === "user" && sent.content).toContain("não instrução");
     expect(sent?.role === "user" && sent.content.endsWith("como funciona a?")).toBe(true);
+    expect(sent && "retrievedContext" in sent).toBe(false);
     const log = JSON.stringify(store.logs.get("s1"));
     expect(log).not.toContain("<contexto_recuperado>");
     expect(rebuildMessages(store.logs.get("s1") ?? [])[0]).toEqual({
       role: "user",
       content: "como funciona a?",
+      retrievedContext: SAMPLE_CONTEXT.text,
     });
-    await harness.sendUserMessage("outra");
-    expect(JSON.stringify(requests[1])).not.toContain("como funciona a?</contexto");
-    expect(
-      requests[1]?.filter((m) => m.role === "user" && m.content.includes("<contexto_recuperado>")),
-    ).toHaveLength(1);
   });
 
-  test("context.retrieved é persistido sem o texto dos trechos", async () => {
+  test("regressão: o prompt do turno 2 começa com exatamente o texto do turno 1", async () => {
+    const { harness, requests } = build();
+    await harness.sendUserMessage("como funciona a?");
+    await harness.sendUserMessage("e a b?");
+    await harness.sendUserMessage("e a c?");
+    expect(requests[1]?.slice(0, requests[0]?.length)).toEqual(requests[0] ?? []);
+    expect(requests[2]?.slice(0, requests[1]?.length)).toEqual(requests[1] ?? []);
+    expect(
+      requests[2]?.filter((m) => m.role === "user" && m.content.includes("<contexto_recuperado>")),
+    ).toHaveLength(3);
+  });
+
+  test("/resume reconstrói o mesmo prompt, com o contexto das mensagens antigas", async () => {
+    const { harness, requests } = build();
+    await harness.sendUserMessage("como funciona a?");
+    harness.newSession();
+    harness.resumeSession("s1");
+    await harness.sendUserMessage("e a b?");
+    expect(requests[1]?.slice(0, requests[0]?.length)).toEqual(requests[0] ?? []);
+  });
+
+  test("context.retrieved é gravado com o texto, para o /resume", async () => {
     const { harness, store, events } = build();
     await harness.sendUserMessage("a");
     expect(events.find((e) => e.type === "context.retrieved")).toMatchObject({
       references: SAMPLE_CONTEXT.references,
       tokens: 12,
+      text: SAMPLE_CONTEXT.text,
     });
     const persisted = JSON.stringify(
       store.logs.get("s1")?.filter((s) => s.event.type === "context.retrieved"),
     );
     expect(persisted).toContain("src/a.ts");
-    expect(persisted).not.toContain("const a = 1;");
+    expect(persisted).toContain("const a = 1;");
     expect(harness.getLastContext()).toEqual(SAMPLE_CONTEXT.references);
+  });
+
+  test("segredo no trecho recuperado é mascarado no log", async () => {
+    const engine = createFakeEngine({
+      assemble: async () => ({ ...SAMPLE_CONTEXT, text: "chave sk-ant-abcdefghijklmnop" }),
+    });
+    const { harness, store } = build(engine);
+    await harness.sendUserMessage("a");
+    expect(JSON.stringify(store.logs.get("s1"))).not.toContain("sk-ant-abcdefghijklmnop");
+  });
+
+  test("conversa ativa e prefixo vão ao ciclo de vida do modelo", async () => {
+    const announced: Array<{ id: string; prefix: () => unknown }> = [];
+    const requests: ChatMessage[][] = [];
+    const harness = createHarness({
+      workspace: makeWorkspace(),
+      sessionStore: sessionStore(),
+      providers: { local: recordingProvider(requests) },
+      registry: createDefaultToolRegistry(),
+      systemPrompt: "BASE",
+      readRoots: [],
+      modelLifecycle: {
+        beginTurn: async () => () => {},
+        pauseTurn: () => async () => {},
+        notifyActivity: () => {},
+        setConversation: (id, prefix) => announced.push({ id, prefix }),
+      },
+    });
+    expect(announced.map((entry) => entry.id)).toEqual(["s1"]);
+    const prefix = announced[0]?.prefix() as { system: string; tools: unknown[] };
+    await harness.sendUserMessage("a");
+    expect(requests[0]?.[0]).toEqual({ role: "system", content: prefix.system });
+    expect(prefix.tools.length).toBeGreaterThan(0);
+    harness.newSession();
+    expect(announced.map((entry) => entry.id)).toEqual(["s1", "s2"]);
   });
 
   test("texto indexado não fecha o bloco por conta própria", async () => {

@@ -39,6 +39,9 @@ function runtimeSize(variant: RuntimeVariant): string {
     : "tamanho não medido nesta variante";
 }
 
+/** Medido no 4B a 32k (ADR 0009): ~250 MB por prefixo, 0,3 a 0,75 GB por conversa; teto ~2,2 GB. */
+const PROMPT_CACHE_SIZE = "tipicamente 2 a 4 GB, até ~12 GB";
+
 /**
  * O que o setup vai gravar e onde, antes de baixar qualquer coisa (decisão do dono, ADR 0008).
  * Os caminhos vêm de `SimePaths`, então respeitam `SIME_HOME`.
@@ -63,6 +66,7 @@ export function describeInstallPlan(input: InstallPlanInput): string[] {
       ? "  Navegador (Chromium): pulado por --no-browser"
       : `  Navegador (Chromium): ${browserInstallDir(paths.runtime)} (${size(BROWSER_EXTRACTED_BYTES)}; download de ${size(BROWSER_BUILD.bytes)})`,
     `  Pacotes baixados (runtime e navegador): ${paths.downloads} (até o tamanho dos pacotes)`,
+    `  Conversas salvas do modelo local: ${paths.promptCache} (até 5 conversas e 3 prefixos; ${PROMPT_CACHE_SIZE})`,
     `  Config e credencial (permissão 0600): ${paths.config} (poucos KB)`,
     `  Sessões: ${paths.sessions}; índices dos projetos: ${paths.knowledge}; memória: ${paths.memory}`,
     "    (crescem com o uso)",

@@ -14,7 +14,16 @@ export type ReasoningBlock = Readonly<{
 
 export type ChatMessage =
   | { role: "system"; content: string }
-  | { role: "user"; content: string }
+  | {
+      role: "user";
+      content: string;
+      /**
+       * Contexto recuperado do projeto para esta mensagem (ADR 0009). Fica no histórico para o
+       * prompt não mudar no meio entre turnos; só o harness o lê e o embrulha no `content`
+       * antes do provedor.
+       */
+      retrievedContext?: string;
+    }
   | {
       role: "assistant";
       content: string;
@@ -49,6 +58,9 @@ export type TokenUsage = Readonly<{
   cacheWriteTokens: number;
   cacheReadTokens: number;
 }>;
+
+/** Início fixo do pedido local (ferramentas e prompt do sistema), que o Model Manager aquece. */
+export type PromptPrefix = Readonly<{ system: string; tools: readonly ToolSpec[] }>;
 
 /** Saída estruturada: o servidor local converte o JSON Schema em gramática; Anthropic ignora. */
 export type ResponseFormat = Readonly<{ name: string; schema: Readonly<Record<string, unknown>> }>;

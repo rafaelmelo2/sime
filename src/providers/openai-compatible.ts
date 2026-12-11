@@ -77,7 +77,8 @@ function toOpenAIMessage(message: ChatMessage): Record<string, unknown> {
   if (message.role === "tool") {
     return { role: "tool", tool_call_id: message.toolCallId, content: message.content };
   }
-  if (message.role !== "assistant") return message;
+  // Só papel e texto: campos internos (como o contexto recuperado) não vão ao servidor.
+  if (message.role !== "assistant") return { role: message.role, content: message.content };
   // Sem `reasoning` e sem `toolCalls`: campos internos que o servidor local não conhece.
   if (message.toolCalls.length === 0) return { role: "assistant", content: message.content };
   return {
@@ -91,7 +92,7 @@ function toOpenAIMessage(message: ChatMessage): Record<string, unknown> {
   };
 }
 
-function toOpenAITool(tool: ToolSpec): Record<string, unknown> {
+export function toOpenAITool(tool: ToolSpec): Record<string, unknown> {
   return {
     type: "function",
     function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },

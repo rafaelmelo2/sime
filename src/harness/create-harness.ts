@@ -6,7 +6,7 @@ import { PERSISTED_EVENT_TYPES, type TranscriptEntry } from "../events/types.ts"
 import type { McpServerStatus } from "../mcp/mcp-runtime.ts";
 import type { MemoryStore } from "../memory/types.ts";
 import type { PolicyStore } from "../permissions/policy-store.ts";
-import type { ChatMessage, ModelProvider } from "../providers/types.ts";
+import type { ChatMessage, ModelProvider, PromptPrefix } from "../providers/types.ts";
 import { rebuildMessages } from "../sessions/replay.ts";
 import type { SessionStore } from "../sessions/types.ts";
 import type { ToolContext, ToolRegistry } from "../tools/types.ts";
@@ -46,6 +46,8 @@ export type ModelLifecycle = Readonly<{
   /** Devolve a vez enquanto espera algo humano; a função devolvida volta ao fim da fila. */
   pauseTurn: () => (signal?: AbortSignal) => Promise<void>;
   notifyActivity: () => void;
+  /** Conversa ativa e o prefixo fixo do pedido local, para o cache do prompt (ADR 0009). */
+  setConversation?: (id: string, prefix: () => PromptPrefix | null) => void;
 }>;
 
 function toTranscript(messages: readonly ChatMessage[]): TranscriptEntry[] {
@@ -98,11 +100,19 @@ export function createHarness(options: HarnessOptions): Harness {
       options.sessionStore.append(sessionId, redactSecrets(event));
   });
 
+  /** Só o turno local usa o servidor do Model Manager: com o remoto, não há o que aquecer. */
+  function announceConversation(): void {
+    options.modelLifecycle?.setConversation?.(sessionId, () =>
+      choice === "local" ? contextSession.prefix() : null,
+    );
+  }
+
   function startSession(): void {
     sessionId = options.sessionStore.createSession(options.workspace).id;
     history = [];
     usageTotals = emptyUsageTotals();
     contextSession.reset();
+    announceConversation();
     bus.emit({ type: "session.created", sessionId, workspace: options.workspace });
   }
 
@@ -155,7 +165,8 @@ export function createHarness(options: HarnessOptions): Harness {
           phase: "retrieving-context",
           message: "Buscando contexto do projeto",
         });
-      const messages = await contextSession.prepare(history, choice);
+      history = contextSession.trimContexts(await contextSession.attachContext(history), choice);
+      const messages = contextSession.prepare(history, choice);
       leaveQueue = await enterQueue(controller.signal);
       history.push(
         ...(await runTurn({
@@ -222,6 +233,7 @@ export function createHarness(options: HarnessOptions): Harness {
     history = rebuildMessages(events);
     usageTotals = sumUsage(events.map((stored) => stored.event));
     contextSession.reset();
+    announceConversation();
     bus.emit({ type: "session.resumed", sessionId, workspace: options.workspace });
     bus.emit({ type: "transcript.replayed", entries: toTranscript(history) });
   }

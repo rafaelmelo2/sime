@@ -1,5 +1,6 @@
 import { estimateTokens } from "../context/types.ts";
 import type { ChatMessage } from "../providers/types.ts";
+import { userTextForModel, withoutContext } from "./retrieved-context.ts";
 
 /** Turnos mais recentes que mantêm as saídas de ferramenta completas. */
 export const RECENT_TURNS_KEPT_WHOLE = 2;
@@ -17,7 +18,9 @@ export function estimateMessageTokens(message: ChatMessage): number {
           0,
         )
       : 0;
-  return MESSAGE_OVERHEAD_TOKENS + estimateTokens(message.content) + calls;
+  // O contexto recuperado vai embrulhado no texto da mensagem: conta como o modelo o recebe.
+  const text = message.role === "user" ? userTextForModel(message) : message.content;
+  return MESSAGE_OVERHEAD_TOKENS + estimateTokens(text) + calls;
 }
 
 export function estimateHistoryTokens(messages: readonly ChatMessage[]): number {
@@ -50,10 +53,49 @@ export function omitOldToolOutputs(messages: readonly ChatMessage[]): ChatMessag
   return turns.flatMap((turn, index) => (index < firstRecent ? omitToolOutputs(turn) : turn));
 }
 
+/** Depois de um corte de contextos, o histórico fica com no máximo esta fração do orçamento. */
+export const CONTEXT_TRIM_TARGET_FRACTION = 0.5;
+
+/**
+ * Tira o contexto recuperado das mensagens antigas, da mais antiga para a mais nova, até o total
+ * ficar em `targetTokens`. O da última mensagem do usuário fica.
+ */
+export function omitOldContexts(
+  messages: readonly ChatMessage[],
+  budgetTokens: number,
+): ChatMessage[] {
+  const result = [...messages];
+  const lastUser = result.findLastIndex((message) => message.role === "user");
+  let total = estimateHistoryTokens(result);
+  for (let index = 0; index < lastUser && total > budgetTokens; index++) {
+    const message = result[index];
+    if (message?.role !== "user" || message.retrievedContext === undefined) continue;
+    const stripped = withoutContext(message);
+    total += estimateMessageTokens(stripped) - estimateMessageTokens(message);
+    result[index] = stripped;
+  }
+  return result;
+}
+
+/**
+ * Histórico acima do orçamento: corta contextos antigos até a metade dele, de uma vez (ADR 0009).
+ * Quem chama guarda o resultado no histórico: o prompt muda uma vez e os próximos turnos voltam a
+ * só acrescentar, em vez de mudar no começo a cada turno (cada mudança faz o servidor reler dali
+ * em diante).
+ */
+export function trimOldContexts(
+  messages: readonly ChatMessage[],
+  budgetTokens: number,
+): ChatMessage[] {
+  if (estimateHistoryTokens(messages) <= budgetTokens) return [...messages];
+  return omitOldContexts(messages, Math.floor(budgetTokens * CONTEXT_TRIM_TARGET_FRACTION));
+}
+
 /**
  * Faz o histórico caber no orçamento: primeiro encolhe saídas antigas de ferramenta, depois
- * descarta turnos inteiros do mais antigo ao mais novo. O último turno nunca sai, e como cada
- * turno começa numa mensagem user, nenhum resultado de ferramenta fica órfão do seu pedido.
+ * descarta turnos inteiros do mais antigo ao mais novo (os contextos antigos já saíram antes, por
+ * `trimOldContexts`). O último turno nunca sai, e como cada turno começa numa mensagem user, nenhum
+ * resultado de ferramenta fica órfão do seu pedido.
  */
 export function fitHistoryToBudget(
   messages: readonly ChatMessage[],

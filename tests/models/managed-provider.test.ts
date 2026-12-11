@@ -38,6 +38,8 @@ function fakeManager(acquired: string[], turns: { count: number }): ModelManager
     notifyActivity: () => {},
     tick: async () => {},
     release: async () => {},
+    setConversation: () => {},
+    prepareSlot: async () => {},
   };
 }
 

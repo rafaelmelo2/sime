@@ -1,8 +1,10 @@
 import { join } from "node:path";
 import type { SimeEvent } from "../events/types.ts";
+import type { PromptPrefix } from "../providers/types.ts";
 import { ALL_GPU_LAYERS, planGpuLayers, SAFETY_MARGIN_MIB } from "./gpu-layers.ts";
 import type { InstanceLease } from "./instance-lease.ts";
 import {
+  CHAT_KV_CACHE_TYPE,
   defaultCpuThreads,
   type LlamaServer,
   type LlamaServerOptions,
@@ -11,14 +13,17 @@ import {
 } from "./llama-server.ts";
 import { parallelRefusal, requiredMiBWithSlots } from "./parallel-slots.ts";
 import type { ProcessIdentity } from "./process-identity.ts";
+import { type CacheIdentity, ensureCacheDir } from "./prompt-cache-files.ts";
 import { readAvailableRamMiB } from "./ram-probe.ts";
-import type { RunRegistry, ServerSpec } from "./run-registry.ts";
+import type { RunningRecord, RunRegistry, ServerSpec } from "./run-registry.ts";
 import {
   createSharedServer,
   type LifecycleEvent,
   type SharedServer,
   type StartedServer,
 } from "./shared-server.ts";
+import { createSlotCache, type SlotCache } from "./slot-cache.ts";
+import type { SlotClient } from "./slot-client.ts";
 import { createTurnQueue } from "./turn-queue.ts";
 import { readFreeVramMiB } from "./vram-probe.ts";
 
@@ -49,6 +54,18 @@ export type SlotModel = Readonly<{
   kvOffload?: boolean;
   /** MiB de KV por mil tokens: confere a RAM do modo longo e a memória do paralelismo. */
   kvMiBPerKiloToken?: number;
+  /** sha256 do arquivo (catálogo): entra na identidade do cache do prompt (ADR 0009). */
+  sha256?: string;
+}>;
+
+/** Cache do prompt no disco (ADR 0009); ausente = desligado. */
+export type PromptCacheOptions = Readonly<{
+  dir: string;
+  /** Quem está no slot do servidor compartilhado. */
+  stateFile: string;
+  /** Build e variante do runtime: o formato do estado salvo muda entre builds. */
+  runtimeBuild: string;
+  client?: SlotClient;
 }>;
 
 export type ModelEvent = Extract<
@@ -71,6 +88,7 @@ export type ModelManagerOptions = Readonly<{
   idleUnloadMs?: number;
   /** Pedidos ao mesmo tempo no modo normal; validado pela memória a cada carga. */
   parallelSlots?: number;
+  promptCache?: PromptCacheOptions;
   /** Desliga o que disputa a VRAM com o chat (embeddings na GPU) antes de ele subir. */
   makeRoomForChat?: () => Promise<void>;
   /** Injetáveis para teste. */
@@ -104,6 +122,10 @@ export type ModelManager = Readonly<{
   tick: () => Promise<void>;
   /** Saída desta tela: desliga o servidor se nenhuma outra tela do sime estiver aberta. */
   release: () => Promise<void>;
+  /** Conversa ativa desta tela e o prefixo fixo do pedido dela (ADR 0009). */
+  setConversation: (id: string, prefix: () => PromptPrefix | null) => void;
+  /** Antes de cada pedido, com a vez na fila: restaura a conversa desta tela no slot. */
+  prepareSlot: (signal?: AbortSignal) => Promise<void>;
 }>;
 
 function toModelEvent(event: LifecycleEvent): ModelEvent {
@@ -155,6 +177,42 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
   const slotByKey = new Map<string, ModelSlot>();
   for (const slot of ["primary", "strong", "long"] as const)
     if (options.models[slot]) slotByKey.set(specFor(slot).key, slot);
+
+  /**
+   * Só com 1 slot (com vários, o servidor escolhe o slot de cada pedido) e fora do modo longo
+   * (KV na RAM): uma janela de 256k salva ocuparia vários GB por conversa (ADR 0009).
+   */
+  function cacheIdentityOf(spec: ServerSpec, runtimeBuild: string): CacheIdentity | null {
+    const slot = slotByKey.get(spec.key);
+    if (!slot || spec.slots !== 1) return null;
+    const model = modelFor(slot);
+    if (model.kvOffload === false) return null;
+    return {
+      modelFile: model.file,
+      ...(model.sha256 === undefined ? {} : { modelSha256: model.sha256 }),
+      runtimeBuild,
+      contextTokens: spec.contextTokens,
+      kvType: CHAT_KV_CACHE_TYPE,
+      kvOffload: true,
+      slots: spec.slots,
+      mode: spec.label,
+    };
+  }
+
+  const promptCache = options.promptCache;
+  const slotCache: SlotCache | undefined = promptCache
+    ? createSlotCache({
+        dir: promptCache.dir,
+        stateFile: promptCache.stateFile,
+        identityOf: (spec) => cacheIdentityOf(spec, promptCache.runtimeBuild),
+        now,
+        onActivity: (message) => emit({ type: "turn.activity", phase: "waiting-model", message }),
+        ...(promptCache.client ? { client: promptCache.client } : {}),
+      })
+    : undefined;
+  /** Turnos desta tela em andamento (inclui chamadas aninhadas do provedor). */
+  let activeTurns = 0;
+  let warming: Promise<void> | undefined;
 
   const turns = createTurnQueue({
     registry,
@@ -215,6 +273,13 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
     return readFreeVram();
   }
 
+  /** O llama-server exige a pasta existente e termina o caminho com a barra. */
+  function slotSaveArgs(): { slotSavePath?: string } {
+    if (!promptCache) return {};
+    ensureCacheDir(promptCache.dir);
+    return { slotSavePath: `${promptCache.dir}/` };
+  }
+
   async function startChat(
     spec: ServerSpec,
     onSpawn: (server: ProcessIdentity) => void,
@@ -247,6 +312,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
       role: "chat",
       parallelSlots: slots,
       threads: options.threads ?? defaultCpuThreads(),
+      ...slotSaveArgs(),
       detached: true,
       onSpawn: (pid) => onSpawn(registry.processes.identify(pid)),
       signal: lifetime.signal,
@@ -267,6 +333,9 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
     lastActivityAt,
     idleMs: options.idleUnloadMs ?? DEFAULT_IDLE_UNLOAD_MS,
     onEvent: (event) => emit(toModelEvent(event)),
+    ...(slotCache
+      ? { beforeStop: (record: RunningRecord) => slotCache.saveBeforeStop(record) }
+      : {}),
     ...(options.switchWaitMs === undefined ? {} : { switchWaitMs: options.switchWaitMs }),
     ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
   });
@@ -308,10 +377,46 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
     return { baseUrl: running.baseUrl, modelId: running.spec.modelId };
   }
 
+  function runningRecord(): RunningRecord | null {
+    const record = shared.record();
+    return record?.status === "running" && !record.hold ? record : null;
+  }
+
+  /**
+   * Aquece o prefixo da conversa desta tela em segundo plano (ADR 0009), com a vez na fila: só
+   * quando ninguém usa o servidor e a conversa vai precisar dele. Um pedido desta tela que chega
+   * no meio espera o fim (ele leria o mesmo prefixo de qualquer jeito).
+   */
+  function scheduleWarm(): void {
+    const record = runningRecord();
+    if (!slotCache || warming || !record || activeTurns > 0) return;
+    if (registry.tickets().length > 0 || !slotCache.shouldWarm(record)) return;
+    warming = (async () => {
+      const leave = await turns.enter(lifetime.signal);
+      try {
+        const current = runningRecord();
+        if (current?.server.pid === record.server.pid)
+          await slotCache.warm(current, lifetime.signal);
+      } finally {
+        leave();
+        lease.touchChat();
+      }
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        warming = undefined;
+      });
+  }
+
   function notifyActivity(): void {
     lease.touchChat();
-    if (preloading || shared.current() || shared.record()?.status === "loading") return;
+    if (shared.current()) {
+      scheduleWarm();
+      return;
+    }
+    if (preloading || shared.record()?.status === "loading") return;
     preloading = enqueue(() => acquireNow("primary", "você começou a digitar"))
+      .then(scheduleWarm)
       .catch((error: unknown) => {
         const reason = error instanceof Error ? error.message : String(error);
         emit({ type: "status", message: `Não consegui carregar o modelo agora: ${reason}` });
@@ -350,11 +455,27 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
     hasSlot: (slot) => options.models[slot] !== undefined,
     unavailableReason: (slot) => enqueue(() => unavailableReason(slot)),
     beginTurn: async (signal) => {
-      const leave = await turns.enter(signal);
+      activeTurns++;
+      let leave: () => void;
+      try {
+        leave = await turns.enter(signal);
+      } catch (error) {
+        activeTurns--;
+        throw error;
+      }
+      let left = false;
       return () => {
+        if (left) return;
+        left = true;
+        activeTurns--;
         leave();
         lease.touchChat();
       };
+    },
+    setConversation: (id, prefix) => slotCache?.setConversation(id, prefix),
+    prepareSlot: async (signal) => {
+      const record = runningRecord();
+      if (slotCache && record) await slotCache.prepare(record, signal);
     },
     notifyActivity,
     tick,

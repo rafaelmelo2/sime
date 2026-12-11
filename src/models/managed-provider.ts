@@ -51,6 +51,8 @@ export function createManagedProvider(options: ManagedProviderOptions): ModelPro
     }
     try {
       const { baseUrl } = await manager.acquire(slot);
+      // Conversa desta tela no slot (restaurada do disco se outra estava lá), ADR 0009.
+      await manager.prepareSlot(request.signal);
       if (request.signal.aborted) return yield CANCELLED_EVENT;
       yield* delegateFor(baseUrl).streamChat(request);
     } finally {

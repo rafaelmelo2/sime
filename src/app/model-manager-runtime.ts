@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import type { SimePaths } from "../config/paths.ts";
 import type { LocalModelConfig, SimeConfig } from "../config/schema.ts";
 import { createEmbeddingGpuEvictor } from "../context/embedding-runtime.ts";
@@ -14,6 +15,8 @@ import { findCatalogModel, requiredMiBFor } from "../setup/catalog.ts";
 import type { RunInstance } from "./run-instance.ts";
 
 const MS_PER_SECOND = 1000;
+/** Quem está no slot do servidor de chat compartilhado (ADR 0009). */
+const CHAT_SLOT_STATE_FILE = "chat-slot.json";
 
 function toSlotModel(config: LocalModelConfig): SlotModel {
   const catalog = findCatalogModel(config.id);
@@ -24,6 +27,7 @@ function toSlotModel(config: LocalModelConfig): SlotModel {
     requiredMiB: requiredMiBFor(catalog, config.contextTokens),
     totalLayers: catalog.layers,
     kvMiBPerKiloToken: catalog.kvMiBPerKiloToken,
+    sha256: catalog.sha256,
   };
 }
 
@@ -70,6 +74,11 @@ export async function createConfiguredModelManager(
         }
       : {}),
     binaryPath: config.runtime.serverBinary,
+    promptCache: {
+      dir: paths.promptCache,
+      stateFile: join(paths.run, CHAT_SLOT_STATE_FILE),
+      runtimeBuild: `${config.runtime.build}-${config.runtime.variant}`,
+    },
     modelsDir: paths.models,
     logsDir: paths.logs,
     models: {

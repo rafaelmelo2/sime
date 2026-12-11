@@ -114,7 +114,7 @@ Comandos administrativos deverão estar disponíveis dentro do chat, sem serem o
 | /permissions | Gerenciar permissões |
 | /memory | Gerenciar memória |
 | /workspace | Alterar workspace |
-| /resume | Recuperar sessão |
+| /resume | Recuperar sessão (escolha na lista; `sime --resume <id>` abre direto) |
 | /new | Nova conversa |
 | /compact | Compactar contexto |
 | /status | Estado do sistema |
@@ -131,7 +131,10 @@ A tela do chat ocupa o terminal inteiro (tela alternativa), com a entrada fixa e
 - Mensagem enviada durante um turno entra numa fila da tela, aparece marcada "na fila" e sai quando o turno termina; Esc interrompe o turno e devolve a fila para a entrada. O Harness continua recebendo uma mensagem por vez.
 - Uma linha de atividade acima da entrada sempre mostra a fase do turno e os segundos (pensando, carregando modelo, na fila do modelo, executando uma ferramenta, aguardando aprovação). O rodapé mostra o estado do modelo local (pronto, carregando, em repouso). Esses estados passageiros não entram no histórico.
 - A aprovação toma o lugar da entrada. A abertura mostra um painel com o retrato em blocos coloridos quando a janela comporta.
-- Ao sair (inclusive por erro ou sinal), o terminal volta ao normal e fica uma linha com a sessão para `/resume`. Sem terminal (stdin ou stdout redirecionados), o chat roda em modo simples, uma linha por mensagem.
+- `/` no começo da entrada abre a paleta de comandos (filtra enquanto se digita; ↑/↓, Tab completa, Enter roda, Esc fecha). `/resume` sem argumento abre a escolha de conversas desta pasta (data, primeira mensagem, número de mensagens; Ctrl+A alterna para todas as pastas); conversa de outra pasta mostra o comando para abri-la lá.
+- Enter envia; Shift+Enter, Alt+Enter e `\` + Enter quebram a linha; Ctrl+Enter envia agora (interrompe o turno). O sime liga o protocolo de teclado do kitty (`CSI > 1 u`) e desliga na saída; para o Windows Terminal que não o use, `sime terminal-setup` acrescenta atalhos ao `settings.json` (com confirmação e backup).
+- Subagentes em andamento aparecem abaixo da entrada, um por linha, com o que fazem e o tempo.
+- Ao sair (inclusive por erro ou sinal), o terminal volta ao normal e fica uma linha com `sime --resume <id curto>`. `sime --resume <id>` aceita o id inteiro ou um começo único. Sem terminal (stdin ou stdout redirecionados), o chat roda em modo simples, uma linha por mensagem.
 
 ## 4. Arquitetura
 
@@ -295,6 +298,7 @@ Decidido pelo dono e detalhado em `docs/decisions/0008-ciclo-de-vida-do-modelo.m
 - **Paralelismo opcional.** `localModel.parallelSlots` (1 a 4, padrão 1, `sime parallel <n>`) sobe o servidor com `-np N` e `-c` vezes N (cada pedido com a janela inteira). Só é aceito se a VRAM livre (ou a RAM, sem GPU) comporta, com a folga; nunca aumenta sozinho.
 - **Repouso.** Sem turno em andamento e sem digitação por `localModel.idleUnloadSeconds` (padrão 30), o servidor de chat é descarregado. A tela avisa que a pessoa começou a digitar (`Harness.notifyUserActivity`), o que zera o relógio e carrega o modelo em segundo plano.
 - **Janela longa.** O mesmo arquivo recarregado com o KV na RAM quando o passo não cabe na janela normal. A troca vale para todas as telas, por isso só acontece quando nenhuma outra tela está no meio de um turno; enquanto isso, a janela longa já carregada também atende pedidos normais. O provedor de cada tela relê o endereço do servidor antes de cada pedido.
+- **Cache do prompt no disco.** Decidido pelo dono e detalhado em `docs/decisions/0009-cache-do-prompt.md`. O estado do slot do servidor de chat é salvo por conversa (`~/.sime/cache/prompt`) antes de o servidor sair (repouso, troca de modo, última tela) e quando outra conversa assume o slot, e é restaurado antes do próximo pedido daquela conversa; ficam as 5 conversas mais recentes. O prefixo fixo (ferramentas e prompt do sistema do projeto) é aquecido uma vez, em segundo plano quando a pessoa começa a digitar, e restaurado ao começar uma conversa nova. Restauração que falha vira releitura, sem erro. Só com 1 slot e fora da janela longa.
 - **Embeddings.** Servidor também compartilhado entre as telas. Acima de 4 GB de VRAM roda com todas as camadas na GPU e a janela do chat no setup desconta essa VRAM; com 4 GB ou menos, 100% na CPU. O chat tem prioridade: se ele precisa subir e não cabe, os embeddings voltam para a CPU entre lotes, sem perder trabalho.
 
 ## 7. Context Engine
@@ -375,6 +379,8 @@ O Context Engine deverá:
 - Permitir expansão progressiva do contexto.
 
 O conhecimento disponível poderá ser muito maior que a janela de contexto individual de qualquer modelo.
+
+O contexto recuperado para cada mensagem do usuário fica junto dela no histórico enviado ao modelo, também nos turnos seguintes (ADR 0009): assim o prompt de um turno começa exatamente com o texto do anterior e o servidor local não relê a conversa. Quando o histórico passa do orçamento, os contextos das mensagens antigas saem de uma vez, da mais antiga para a mais nova, até o histórico ocupar metade do orçamento, e o corte fica guardado no histórico (o prompt muda uma vez, não a cada turno); se ainda não couber, encolhem as saídas antigas de ferramenta e por último saem os turnos mais antigos. O contexto da mensagem atual nunca sai.
 
 ## 8. Memória persistente
 
@@ -525,7 +531,7 @@ Eventos relevantes:
 - assistant.message
 - memory.updated
 
-Também existem `context.retrieved` (referências do contexto entregue ao modelo, sem o texto dos trechos), `index.progress` (só na tela, não persistido), `approval.resolved`, `turn.cancelled` e `turn.failed`. Só para a tela, sem persistir: `model.loading` (o modelo local está subindo), `assistant.reasoning.delta` (raciocínio em streaming; o local roda sem raciocínio e, se mandar, só vai para a tela) e `turn.activity` (fase do turno: na fila, buscando contexto, aguardando o modelo, lendo o pedido (prefill do servidor local, com porcentagem), raciocinando, escrevendo, executando ferramenta, aguardando aprovação e pronto). `model.loading`, `model.loaded` e `model.unloaded` trazem o motivo legível e também chegam quando outra tela do sime muda o servidor compartilhado.
+Também existem `context.retrieved` (referências e texto do contexto entregue ao modelo, com segredos mascarados; o texto permite ao `/resume` reconstruir o mesmo prompt), `index.progress` (só na tela, não persistido), `approval.resolved`, `turn.cancelled` e `turn.failed`. Só para a tela, sem persistir: `model.loading` (o modelo local está subindo), `assistant.reasoning.delta` (raciocínio em streaming; o local roda sem raciocínio e, se mandar, só vai para a tela) e `turn.activity` (fase do turno: na fila, buscando contexto, aguardando o modelo, lendo o pedido (prefill do servidor local, com porcentagem), raciocinando, escrevendo, executando ferramenta, aguardando aprovação e pronto). `model.loading`, `model.loaded` e `model.unloaded` trazem o motivo legível e também chegam quando outra tela do sime muda o servidor compartilhado.
 
 O registro deverá permitir reconstruir execuções, investigar falhas e retomar sessões.
 
@@ -684,7 +690,7 @@ Estrutura de dados locais:
 ├── knowledge/
 ├── memory/
 ├── sessions/
-├── cache/
+├── cache/          # downloads/ e prompt/ (estado salvo do slot do llama-server, ADR 0009)
 ├── logs/
 └── run/
 ```

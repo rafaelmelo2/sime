@@ -24,6 +24,12 @@ test("flags: um slot, -ngl 99 para -1 e só loopback", () => {
   expect(args).toContain("-ngl 99");
   expect(args).toContain("--host 127.0.0.1 --port 1234");
   expect(args).toContain("--no-webui");
+  expect(args).not.toContain("--slot-save-path");
+  const cached = buildServerArgs(
+    { ...base, binaryPath: "x", logFile: "y", slotSavePath: "/c/prompt/" },
+    1234,
+  ).join(" ");
+  expect(cached).toContain("--slot-save-path /c/prompt/");
 });
 
 test("paralelismo: -np N com N janelas inteiras e KV separado por slot", () => {

@@ -34,6 +34,8 @@ export type SharedServerOptions = Readonly<{
   /** 0 desliga o descarregamento por ociosidade. */
   idleMs: number;
   onEvent?: (event: LifecycleEvent) => void;
+  /** Roda antes de desligar um servidor em uso normal (ex.: salvar o slot, ADR 0009); erro é ignorado. */
+  beforeStop?: (record: RunningRecord) => Promise<void>;
   lockWaitMs?: number;
   /** Quanto esperar outra instância terminar de usar antes de trocar o servidor. */
   switchWaitMs?: number;
@@ -105,6 +107,15 @@ export function createSharedServer(options: SharedServerOptions): SharedServer {
     return { status: "stopped", modelId, reason, at: now() };
   }
 
+  async function terminate(record: RunningRecord): Promise<void> {
+    try {
+      await options.beforeStop?.(record);
+    } catch {
+      // Salvar é otimização: desligar vem antes.
+    }
+    await processes.terminate(record.server);
+  }
+
   /** Corrige o que um processo morto deixou para trás; só roda com a trava na mão. */
   async function reconcile(record: ServerRecord | null): Promise<ServerRecord | null> {
     if (!record || record.status === "stopped") return record;
@@ -138,7 +149,7 @@ export function createSharedServer(options: SharedServerOptions): SharedServer {
       write(record);
       return false;
     }
-    await processes.terminate(record.server);
+    await terminate(record);
     write(stopped(record.spec.modelId, reason));
     emit({ type: "unloaded", modelId: record.spec.modelId, reason });
     return true;
@@ -271,7 +282,7 @@ export function createSharedServer(options: SharedServerOptions): SharedServer {
         write(record);
         return;
       }
-      await processes.terminate(record.server);
+      await terminate(record);
       write(stopped(record.spec.modelId, reason));
       emit({ type: "unloaded", modelId: record.spec.modelId, reason });
     });

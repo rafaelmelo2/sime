@@ -37,6 +37,13 @@ function closeUnanswered(state: ReplayState): void {
   state.unanswered.clear();
 }
 
+/** O contexto recuperado pertence à mensagem do usuário logo antes dele (ADR 0009). */
+function attachContext(state: ReplayState, text: string | undefined): void {
+  const last = state.messages.at(-1);
+  if (text === undefined || text === "" || last?.role !== "user") return;
+  state.messages[state.messages.length - 1] = { ...last, retrievedContext: text };
+}
+
 function applyEvent(state: ReplayState, { event }: StoredEvent): void {
   if (event.type === "user.message") {
     closeUnanswered(state);
@@ -45,6 +52,8 @@ function applyEvent(state: ReplayState, { event }: StoredEvent): void {
   } else if (event.type === "assistant.message") {
     state.messages.push({ role: "assistant", content: event.text, toolCalls: [] });
     state.step = { index: state.messages.length - 1, calls: [] };
+  } else if (event.type === "context.retrieved") {
+    attachContext(state, event.text);
   } else if (event.type === "tool.called" || event.type === "tool.completed") {
     // Chamadas de subagente (agentRunId) não fazem parte da conversa do orquestrador.
     if (event.agentRunId === undefined) applyToolEvent(state, event);

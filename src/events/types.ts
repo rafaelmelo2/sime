@@ -56,10 +56,14 @@ export type SimeEvent =
   | {
       type: "context.retrieved";
       query: string;
-      /** Só as referências: o texto dos trechos não vai para o log. */
       references: readonly ContextReference[];
       tokens: number;
       warnings: readonly string[];
+      /**
+       * Texto entregue ao modelo junto da mensagem (ADR 0009). Gravado (com segredos mascarados)
+       * para o /resume reconstruir o mesmo prompt; ausente em sessões antigas ou sem contexto.
+       */
+      text?: string;
     }
   | { type: "memory.updated"; action: MemoryAction; id: number }
   | { type: "index.progress"; phase: IndexProgress["phase"]; processed: number; total: number }
