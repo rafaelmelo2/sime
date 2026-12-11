@@ -1,5 +1,6 @@
 import type { PromptPrefix } from "../providers/types.ts";
 import {
+  agentRunHolderName,
   type CacheIdentity,
   cacheFileExists,
   cacheIdentityHash,
@@ -44,10 +45,19 @@ export type SlotCacheOptions = Readonly<{
  * trocar de dono, restaurado antes do próximo pedido da conversa, e o prefixo fixo (ferramentas
  * e sistema) fica aquecido para conversas novas. Toda falha vira releitura, nunca erro.
  */
+/**
+ * O pedido que vai usar o slot: o prefixo dele (sistema e ferramentas) e a chave da execução
+ * (a primeira mensagem do usuário). Com prefixo diferente do da conversa, é um agente (ADR 0011).
+ */
+export type SlotUse = Readonly<{ prefix: PromptPrefix; runKey: string }>;
+
 export type SlotCache = Readonly<{
   setConversation: (id: string, prefix: () => PromptPrefix | null) => void;
-  /** Antes de cada pedido local, já com a vez na fila: põe a conversa desta tela no slot. */
-  prepare: (server: RunningRecord, signal?: AbortSignal) => Promise<void>;
+  /**
+   * Antes de cada pedido local, já com a vez na fila: põe a conversa desta tela no slot ou, se o
+   * pedido é de um agente, o prefixo aquecido dele.
+   */
+  prepare: (server: RunningRecord, signal?: AbortSignal, use?: SlotUse) => Promise<void>;
   /** Antes de desligar o servidor (repouso, troca, última tela): salva quem está no slot. */
   saveBeforeStop: (server: RunningRecord) => Promise<void>;
   /** O prefixo da conversa desta tela ainda não tem arquivo e ela não tem estado próprio. */
@@ -93,7 +103,7 @@ export function createSlotCache(options: SlotCacheOptions): SlotCache {
     return state?.server === id ? state : { server: id, holder: null, dirty: false };
   }
 
-  type Names = Readonly<{ conversation: string; prefix: string | null }>;
+  type Names = Readonly<{ hash: string; conversation: string; prefix: string | null }>;
 
   function namesFor(server: RunningRecord): Names | null {
     const identity = options.identityOf(server.spec);
@@ -101,6 +111,7 @@ export function createSlotCache(options: SlotCacheOptions): SlotCache {
     const hash = cacheIdentityHash(identity);
     const prefix = conversation.prefix();
     return {
+      hash,
       conversation: conversationFileName(hash, conversation.id),
       prefix: prefix ? prefixFileName(hash, prefix) : null,
     };
@@ -142,25 +153,94 @@ export function createSlotCache(options: SlotCacheOptions): SlotCache {
     }
   }
 
-  async function prepareNow(server: RunningRecord, signal?: AbortSignal): Promise<void> {
+  /** Lê o prefixo com `n_predict: 0` e o salva; o slot passa a ser dele. */
+  async function warmPrefix(
+    server: RunningRecord,
+    prefix: PromptPrefix,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    warmAttempted.add(name);
+    const state = await saveHolder(server, stateFor(server), signal);
+    // Durante o aquecimento o conteúdo do slot é incerto: ninguém é dono.
+    writeSlotState(stateFile, { ...state, holder: null });
+    try {
+      await client.warm(server.baseUrl, prefix, signal);
+    } catch {
+      return false;
+    }
+    await save(server, name, signal);
+    writeSlotState(stateFile, { server: serverIdOf(server), holder: name, dirty: false });
+    return true;
+  }
+
+  /**
+   * Pedido de um agente (ADR 0011, decisão 6): salva a conversa que estava no slot, restaura o
+   * prefixo aquecido do agente ou o aquece na hora (ele seria lido de qualquer jeito) e marca o
+   * slot como desta execução. O estado da execução nunca é salvo.
+   */
+  async function prepareAgent(
+    server: RunningRecord,
+    names: Names,
+    use: SlotUse,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const prefixName = prefixFileName(names.hash, use.prefix);
+    const holder = agentRunHolderName(prefixName, use.runKey);
+    const state = stateFor(server);
+    if (state.holder === holder) return;
+    writeSlotState(stateFile, await saveHolder(server, state, signal));
+    if (state.holder !== prefixName) {
+      const exists = cacheFileExists(dir, prefixName);
+      if (exists) options.onActivity("Restaurando as instruções do agente");
+      const restored = exists && (await tryRestore(server, prefixName, signal));
+      if (!restored && !warmAttempted.has(prefixName) && !signal?.aborted) {
+        options.onActivity("Lendo as instruções do agente");
+        await warmPrefix(server, use.prefix, prefixName, signal);
+      }
+    }
+    writeSlotState(stateFile, { server: serverIdOf(server), holder, dirty: false });
+  }
+
+  /**
+   * Conversa sem arquivo próprio: restaura o prefixo aquecido; sem arquivo dele (a pessoa não
+   * digitou antes, como no benchmark), aquece agora, já que o pedido leria o prefixo de qualquer
+   * jeito, e a próxima conversa do projeto só restaura.
+   */
+  async function restoreOrWarmPrefix(server: RunningRecord, name: string, signal?: AbortSignal) {
+    if (cacheFileExists(dir, name)) {
+      options.onActivity("Restaurando as instruções salvas");
+      if (await tryRestore(server, name, signal)) return;
+    }
+    const prefix = conversation?.prefix();
+    if (!prefix || warmAttempted.has(name) || signal?.aborted) return;
+    options.onActivity("Lendo as instruções do sistema");
+    await warmPrefix(server, prefix, name, signal);
+  }
+
+  async function prepareNow(
+    server: RunningRecord,
+    signal?: AbortSignal,
+    use?: SlotUse,
+  ): Promise<void> {
     const names = namesFor(server);
     if (!names) return;
+    if (use && prefixFileName(names.hash, use.prefix) !== names.prefix)
+      return prepareAgent(server, names, use, signal);
     const state = stateFor(server);
     if (state.holder === names.conversation) {
       if (!state.dirty) writeSlotState(stateFile, { ...state, dirty: true });
       return;
     }
-    await saveHolder(server, state, signal);
+    // Gravado já: o aquecimento abaixo também salvaria um dono ainda marcado como mudado.
+    writeSlotState(stateFile, await saveHolder(server, state, signal));
     let restored = false;
     if (cacheFileExists(dir, names.conversation)) {
       options.onActivity("Restaurando a conversa salva");
       restored = await tryRestore(server, names.conversation, signal);
     }
-    if (!restored && names.prefix && state.holder !== names.prefix) {
-      if (cacheFileExists(dir, names.prefix))
-        options.onActivity("Restaurando as instruções salvas");
-      await tryRestore(server, names.prefix, signal);
-    }
+    if (!restored && names.prefix && state.holder !== names.prefix)
+      await restoreOrWarmPrefix(server, names.prefix, signal);
     // O pedido que vem agora muda o slot: ele passa a ser desta conversa.
     writeSlotState(stateFile, {
       server: serverIdOf(server),
@@ -183,26 +263,16 @@ export function createSlotCache(options: SlotCacheOptions): SlotCache {
     const prefix = conversation?.prefix();
     const names = namesFor(server);
     if (!prefix || !names?.prefix) return;
-    warmAttempted.add(names.prefix);
-    const state = await saveHolder(server, stateFor(server), signal);
-    // Durante o aquecimento o conteúdo do slot é incerto: ninguém é dono.
-    writeSlotState(stateFile, { ...state, holder: null });
-    try {
-      await client.warm(server.baseUrl, prefix, signal);
-    } catch {
-      return;
-    }
-    await save(server, names.prefix, signal);
-    writeSlotState(stateFile, { server: serverIdOf(server), holder: names.prefix, dirty: false });
+    await warmPrefix(server, prefix, names.prefix, signal);
   }
 
   return {
     setConversation: (id, prefix) => {
       conversation = { id, prefix };
     },
-    prepare: (server, signal) => {
+    prepare: (server, signal, use) => {
       if (warming) options.onActivity("Terminando de ler as instruções do sistema");
-      return serialize(() => prepareNow(server, signal));
+      return serialize(() => prepareNow(server, signal, use));
     },
     saveBeforeStop: async (server) => {
       const state = readSlotState(stateFile);

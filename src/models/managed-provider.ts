@@ -4,6 +4,21 @@ import { createOpenAICompatibleProvider } from "../providers/openai-compatible.t
 import type { ChatRequest, ModelProvider, ProviderStreamEvent } from "../providers/types.ts";
 import type { ModelManager, ModelSlot } from "./model-manager.ts";
 import { QWEN_NON_THINKING_SAMPLING } from "./qwen-sampling.ts";
+import type { SlotUse } from "./slot-cache.ts";
+
+/**
+ * Prefixo e chave de execução do pedido, para o cache do slot distinguir a conversa da tela de um
+ * agente no mesmo turno (ADR 0011, decisão 6). Sem mensagem de sistema, vale a conversa.
+ */
+export function slotUseOf(request: ChatRequest): SlotUse | undefined {
+  const [first] = request.messages;
+  if (first?.role !== "system") return undefined;
+  const firstUser = request.messages.find((message) => message.role === "user");
+  return {
+    prefix: { system: first.content, tools: request.tools },
+    runKey: firstUser?.content ?? "",
+  };
+}
 
 const ID_PREFIX_BY_SLOT = { primary: "local", strong: "strong", long: "long" } as const;
 
@@ -52,7 +67,7 @@ export function createManagedProvider(options: ManagedProviderOptions): ModelPro
     try {
       const { baseUrl } = await manager.acquire(slot);
       // Conversa desta tela no slot (restaurada do disco se outra estava lá), ADR 0009.
-      await manager.prepareSlot(request.signal);
+      await manager.prepareSlot(request.signal, slotUseOf(request));
       if (request.signal.aborted) return yield CANCELLED_EVENT;
       yield* delegateFor(baseUrl).streamChat(request);
     } finally {

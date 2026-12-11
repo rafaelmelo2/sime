@@ -3,7 +3,7 @@ import { startContextRuntime } from "../app/context-runtime.ts";
 import { createManagedProviders } from "../app/model-manager-runtime.ts";
 import type { RunInstance } from "../app/run-instance.ts";
 import type { SimePaths } from "../config/paths.ts";
-import type { Credentials, SimeConfig } from "../config/schema.ts";
+import type { Credentials, HarnessMode, SimeConfig } from "../config/schema.ts";
 import type { Harness } from "../harness/types.ts";
 import type { ModelManager } from "../models/model-manager.ts";
 import { createSqliteSessionStore } from "../sessions/sqlite-store.ts";
@@ -42,14 +42,13 @@ export type BenchStrategy = Readonly<{
   createHarness: (env: BenchEnvironment, workspace: string) => Promise<StrategyHarness>;
 }>;
 
-/** O sime de hoje: a conversa principal com todas as ferramentas e a equipe no prompt. */
-const singleStrategy: BenchStrategy = {
-  name: "single",
-  description: "conversa principal com todas as ferramentas (comportamento atual)",
-  createHarness: async (env, workspace) => {
+/** Monta o harness da tela com `harness.mode` fixado pela estratégia. */
+function harnessWithMode(mode: HarnessMode): BenchStrategy["createHarness"] {
+  return async (env, workspace) => {
+    const config: SimeConfig = { ...env.config, harness: { mode } };
     const context = await startContextRuntime({
       paths: env.paths,
-      config: env.config,
+      config,
       workspace,
       instance: env.instance,
       watch: "off",
@@ -57,7 +56,7 @@ const singleStrategy: BenchStrategy = {
     const sessionStore = createSqliteSessionStore(env.paths.sessionsDb);
     const harness = await assembleHarness({
       paths: env.paths,
-      config: env.config,
+      config,
       credentials: env.credentials,
       workspace,
       localProviders: createManagedProviders(env.manager),
@@ -78,11 +77,25 @@ const singleStrategy: BenchStrategy = {
         sessionStore.close();
       },
     };
-  },
+  };
+}
+
+/** A conversa principal com todas as ferramentas e a equipe no prompt (ADR 0004). */
+const singleStrategy: BenchStrategy = {
+  name: "single",
+  description: "conversa principal com todas as ferramentas (ADR 0004)",
+  createHarness: harnessWithMode("single"),
+};
+
+/** Orquestrador enxuto, `contextualizer` e especialistas (ADR 0011). */
+const orchestratorStrategy: BenchStrategy = {
+  name: "orchestrator",
+  description: "orquestrador enxuto, dossiê do contextualizer e especialistas (ADR 0011)",
+  createHarness: harnessWithMode("orchestrator"),
 };
 
 export const STRATEGIES: ReadonlyMap<string, BenchStrategy> = new Map(
-  [singleStrategy].map((strategy) => [strategy.name, strategy]),
+  [singleStrategy, orchestratorStrategy].map((strategy) => [strategy.name, strategy]),
 );
 
 export function findStrategy(name: string): BenchStrategy {

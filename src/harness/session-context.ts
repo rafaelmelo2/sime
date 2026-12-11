@@ -26,6 +26,11 @@ export type ContextSessionOptions = Readonly<{
   registry: ToolRegistry;
   bus: EventBus;
   contextTokens?: number;
+  /**
+   * Falso no orquestrador (ADR 0011, decisão 2): sem visão do projeto no prompt e sem contexto
+   * recuperado na mensagem; quem busca é o `contextualizer`. Padrão: verdadeiro.
+   */
+  automaticContext?: boolean;
 }>;
 
 export type ContextSession = Readonly<{
@@ -64,7 +69,8 @@ function buildSystemPrompt(basePrompt: string, parts: PromptParts): string {
 }
 
 export function createContextSession(options: ContextSessionOptions): ContextSession {
-  const { engine, memory, workspace, bus } = options;
+  const { memory, workspace, bus } = options;
+  const engine = options.automaticContext === false ? undefined : options.engine;
   const contextTokens = options.contextTokens ?? DEFAULT_LOCAL_CONTEXT_TOKENS;
   const overviewTokens = Math.floor(contextTokens * OVERVIEW_FRACTION);
   const retrievedTokens = Math.floor(contextTokens * RETRIEVED_FRACTION);

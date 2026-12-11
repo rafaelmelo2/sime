@@ -247,6 +247,8 @@ O catálogo representa a visão funcional do produto, não uma obrigação de cr
 
 Novas especialidades poderão ser adicionadas através de arquivos de configuração ou plugins.
 
+**Implementado (ADR 0004 e ADR 0011):** agentes em `agents/*.md` (embutidos) e `~/.sime/agents/*.md` (do usuário): explorer, developer, debugger, reviewer, tester, documenter, researcher, analyst, automator e o `contextualizer` (Contextualizer da §5.2), interno, chamado só pela ferramenta `gather_context`. Planner e avaliador são papéis internos em `prompts/`. A conversa principal tem dois modos (`harness.mode` na config): `orchestrator`, um orquestrador enxuto com `gather_context`, `delegate_task`, `run_plan`, `remember` e `recall` que responde conversa simples direto, junta contexto pelo `contextualizer` e delega o trabalho aos especialistas; e `single`, a conversa com todas as ferramentas e a equipe no prompt (ADR 0004). O padrão é `single`: na primeira comparação o `orchestrator` acertou menos (ADR 0011, Resultados).
+
 ## 6. Model Manager
 
 O sistema deverá suportar três formas de especialização:
@@ -440,6 +442,8 @@ Deverá suportar:
 - Limites de recursão.
 - Limites de recursos.
 - Execução sequencial e paralela.
+
+**Implementado (ADR 0004 e ADR 0011):** no modo `orchestrator`, a mensagem do usuário vai ao orquestrador sem contexto recuperado e sem a visão do projeto no prompt. `gather_context` roda o `contextualizer` (só leitura, até 8 passos, com a recuperação automática de ~1,5 mil tokens como material inicial), que devolve um dossiê em seções fixas (resposta direta, fatos com `caminho:linha`, trechos essenciais, relações, lacunas; teto ~2 mil tokens). O último dossiê do turno vai sozinho junto de cada `delegate_task` e de cada tarefa do `run_plan` desse turno. Especialistas recebem a tarefa, o dossiê e a própria recuperação (~1,5 mil tokens) e usam as ferramentas do allowlist; profundidade: orquestrador 0, `contextualizer` e especialistas 1, sem delegar. Cada agente tem prefixo estável (prompt e ferramentas), aquecido e salvo pelo cache do prompt (ADR 0009): trocar de agente salva a conversa e restaura o prefixo do agente. Validação, retries e escalonamento seguem no `run_plan` e no `delegate_task` (ADR 0004 e 0005).
 
 ## 10. Escalonamento
 
@@ -801,7 +805,7 @@ Métricas:
 
 Os benchmarks deverão determinar se a arquitetura multiagente entrega benefícios reais em comparação com um modelo individual.
 
-**Implementado (ADR 0010):** `sime bench [--strategy <nome>] [--tasks <filtro>] [--repeat N]` roda tarefas declarativas (`bench/tasks/*.yaml`) em cópias descartáveis de fixtures TypeScript e Python (`bench/fixtures`), pela interface `Harness` e pelos eventos, com aprovação automática só dentro da cópia e sem nuvem (chamada remota é recusada e reprova a rodada). Mede, por tarefa e no total: sucesso pelas verificações automáticas, tempo de parede, tempo até a primeira resposta, passos de modelo, chamadas e erros de ferramenta, delegações, escalonamentos, falhas de validação e os tokens do llama-server (`prompt_n`, `cache_n`, `predicted_n`). Grava `bench/results/<data>-<estratégia>.json`. Estratégia existente: `single` (o comportamento atual); novas estratégias entram pelo registro em `src/bench/strategies.ts`. Ainda não medidos: qualidade além de passa ou não passa, VRAM e RAM, custo remoto e o Opus sozinho (§19.1).
+**Implementado (ADR 0010):** `sime bench [--strategy <nome>] [--tasks <filtro>] [--repeat N]` roda tarefas declarativas (`bench/tasks/*.yaml`) em cópias descartáveis de fixtures TypeScript e Python (`bench/fixtures`), pela interface `Harness` e pelos eventos, com aprovação automática só dentro da cópia e sem nuvem (chamada remota é recusada e reprova a rodada). Mede, por tarefa e no total: sucesso pelas verificações automáticas, tempo de parede, tempo até a primeira resposta, passos de modelo, chamadas e erros de ferramenta, delegações, escalonamentos, falhas de validação e os tokens do llama-server (`prompt_n`, `cache_n`, `predicted_n`). Grava `bench/results/<data>-<estratégia>.json`. Estratégias: `single` (conversa com todas as ferramentas) e `orchestrator` (ADR 0011); novas estratégias entram pelo registro em `src/bench/strategies.ts`. Ainda não medidos: qualidade além de passa ou não passa, VRAM e RAM, custo remoto e o Opus sozinho (§19.1).
 
 ### 19.1. Meta de qualidade
 

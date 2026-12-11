@@ -1,5 +1,5 @@
 import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 export type TaskWorkspace = Readonly<{ path: string; remove: () => void }>;
 
@@ -28,14 +28,19 @@ function initGit(path: string): void {
   }
 }
 
-/** Cópia descartável do fixture em `baseDir`; `remove` apaga a pasta inteira. */
+/**
+ * Cópia descartável do fixture em `baseDir`; `remove` apaga a pasta inteira. A cópia tem o nome
+ * do fixture: a visão do projeto no prompt usa o nome da pasta, e um nome por tentativa mudaria o
+ * prefixo a cada tarefa e impediria restaurar o prefixo aquecido (ADR 0010).
+ */
 export function createTaskWorkspace(
   fixtureDir: string,
   baseDir: string,
   label: string,
 ): TaskWorkspace {
-  const path = realpathSync(mkdtempSync(join(baseDir, `${label}-`)));
+  const holder = realpathSync(mkdtempSync(join(baseDir, `${label}-`)));
+  const path = join(holder, basename(fixtureDir));
   cpSync(fixtureDir, path, { recursive: true });
   initGit(path);
-  return { path, remove: () => rmSync(path, { recursive: true, force: true }) };
+  return { path, remove: () => rmSync(holder, { recursive: true, force: true }) };
 }

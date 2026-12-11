@@ -3,6 +3,8 @@
 **Status:** decidido pelo agente em 10/12/2026 com a autorização "continue as fases até acabar"; revisável pelo dono
 **Base:** SPEC §5, §9, §14
 
+> **Nota (11/12/2026):** a decisão 3 foi substituída pelo ADR 0011 (orquestrador enxuto, `contextualizer` e especialistas). O comportamento descrito aqui continua disponível como `harness.mode = "single"`.
+
 ## Decisões
 
 | # | Tema | Decisão | Motivo |

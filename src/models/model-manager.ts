@@ -406,9 +406,9 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
       };
     },
     setConversation: (id, prefix) => slotCache?.setConversation(id, prefix),
-    prepareSlot: async (signal) => {
+    prepareSlot: async (signal, use) => {
       const record = runningRecord();
-      if (slotCache && record) await slotCache.prepare(record, signal);
+      if (slotCache && record) await slotCache.prepare(record, signal, use);
     },
     notifyActivity,
     tick,

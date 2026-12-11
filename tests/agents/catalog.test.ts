@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describeAgentsForPrompt, loadAgentCatalog } from "../../src/agents/catalog.ts";
+import {
+  delegableCatalog,
+  describeAgentsForPrompt,
+  loadAgentCatalog,
+} from "../../src/agents/catalog.ts";
 import { makeWorkspace } from "../helpers.ts";
 import { makeCatalog, realToolNames } from "./support.ts";
 
@@ -35,6 +39,7 @@ test("embutidos são válidos contra as ferramentas reais da sessão", async () 
     "researcher",
     "analyst",
     "automator",
+    "contextualizer",
   ]);
   expect(catalog.warnings).toEqual([]);
   expect(realToolNames()).toContain("recall");
@@ -48,7 +53,7 @@ test("agente do usuário sobrescreve o embutido pelo id", async () => {
   const agent = catalog.get("explorer");
   expect(agent?.source).toBe("user");
   expect(agent?.systemPrompt).toBe("Prompt do usuário.");
-  expect(catalog.list()).toHaveLength(9);
+  expect(catalog.list()).toHaveLength(10);
 });
 
 test("arquivo inválido ou com ferramenta desconhecida vira warning e é ignorado", async () => {
@@ -71,9 +76,10 @@ test("embutido com ferramenta desconhecida lança erro", async () => {
   ).rejects.toThrow("Agente embutido");
 });
 
-test("describeAgentsForPrompt lista id e descrição", async () => {
-  const text = describeAgentsForPrompt(await makeCatalog());
+test("describeAgentsForPrompt lista id e descrição, sem o agente interno de contexto", async () => {
+  const text = describeAgentsForPrompt(delegableCatalog(await makeCatalog()));
   expect(text.split("\n")).toHaveLength(9);
+  expect(text).not.toContain("contextualizer");
   expect(text).toStartWith("- explorer: ");
 });
 

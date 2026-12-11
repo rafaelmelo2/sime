@@ -26,6 +26,13 @@ export type HarnessOptions = Readonly<{
   sessionStore: SessionStore;
   providers: Readonly<{ local: ModelProvider; long?: ModelProvider; remote?: ModelProvider }>;
   registry: ToolRegistry;
+  /**
+   * Ferramentas que valem para permissões e `/permissions`: no orquestrador, as dos especialistas
+   * também, porque as aprovações deles passam por este harness. Padrão: `registry`.
+   */
+  permissionRegistry?: ToolRegistry;
+  /** Falso no orquestrador (ADR 0011): sem visão do projeto nem contexto na mensagem. */
+  automaticContext?: boolean;
   systemPrompt: string;
   readRoots: readonly string[];
   context?: ContextEngine;
@@ -71,7 +78,7 @@ export function createHarness(options: HarnessOptions): Harness {
   const bus = createEventBus();
   const permissions = createPermissionActions({
     policy: options.policy,
-    registry: options.registry,
+    registry: options.permissionRegistry ?? options.registry,
     workspace: options.workspace,
     bus,
   });
@@ -89,6 +96,7 @@ export function createHarness(options: HarnessOptions): Harness {
     registry: options.registry,
     bus,
     contextTokens: options.budget?.contextTokens,
+    ...(options.automaticContext === false ? { automaticContext: false } : {}),
   });
   const memoryActions = createMemoryActions({
     memory: options.memory,
@@ -166,7 +174,7 @@ export function createHarness(options: HarnessOptions): Harness {
     const releaseTurn =
       choice === "local" ? (options.modelLifecycle?.holdTurn?.() ?? (() => {})) : () => {};
     try {
-      if (options.context)
+      if (options.context && options.automaticContext !== false)
         bus.emit({
           type: "turn.activity",
           phase: "retrieving-context",

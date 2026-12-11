@@ -171,3 +171,27 @@ test("passo do subagente emite usage.recorded com custo no bus pai", async () =>
   const usage = events.find((e) => e.type === "usage.recorded");
   expect(usage).toMatchObject({ providerId: "anthropic:claude-opus-5-5", inputTokens: 1 });
 });
+
+test("requireFinalAnswer: agente que esgota os passos ganha um passo para responder", async () => {
+  const requests: { messages: readonly unknown[]; tools: readonly string[] }[] = [];
+  const steps = [callStep("list_dir", { path: "." }), textStep("dossiê final")];
+  const short = agentFile("curto", ["list_dir"]).replace(
+    "model: local",
+    "model: local\nmaxSteps: 1",
+  );
+  const { runner } = await makeRunner({
+    provider: scripted(steps, requests),
+    tools: [listDirTool],
+    userAgents: { "curto.md": short },
+  });
+  const result = await runner({ ...request("curto"), requireFinalAnswer: true });
+  expect(result).toMatchObject({ ok: true, output: "dossiê final", steps: 2 });
+  // Mesmas ferramentas no passo extra: o prefixo do slot não muda.
+  expect(requests[1]?.tools).toEqual(["list_dir"]);
+  const fallback = await makeRunner({
+    provider: scripted(steps),
+    tools: [listDirTool],
+    userAgents: { "curto.md": short },
+  });
+  expect((await fallback.runner(request("curto"))).ok).toBe(false);
+});

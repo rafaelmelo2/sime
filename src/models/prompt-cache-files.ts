@@ -17,8 +17,11 @@ import type { PromptPrefix } from "../providers/types.ts";
 
 /** Conversas guardadas (as mais recentes); as outras são apagadas sozinhas (ADR 0009). */
 export const KEPT_CONVERSATIONS = 5;
-/** Prefixos aquecidos guardados: um por projeto recente (visão e memórias mudam o prefixo). */
-export const KEPT_PREFIXES = 3;
+/**
+ * Prefixos aquecidos guardados: o da conversa de cada projeto recente (visão e memórias mudam o
+ * prefixo) e o de cada agente (ADR 0011, decisão 6). O teto em bytes continua valendo.
+ */
+export const KEPT_PREFIXES = 12;
 /** Teto padrão da pasta inteira (`localModel.promptCacheMaxGiB`, padrão 3). */
 export const DEFAULT_PROMPT_CACHE_MAX_BYTES = 3 * 1024 ** 3;
 const HASH_CHARS = 16;
@@ -84,6 +87,14 @@ export function conversationFileName(identityHash: string, conversationId: strin
 
 export function prefixFileName(identityHash: string, prefix: PromptPrefix): string {
   return `prefix-${identityHash}-${shortHash(JSON.stringify([prefix.system, prefix.tools]))}${EXTENSION}`;
+}
+
+/**
+ * Dono do slot durante a execução de um agente: nunca vira arquivo (o estado dele não é salvo),
+ * só diz que o slot já tem este prefixo seguido desta tarefa.
+ */
+export function agentRunHolderName(prefixName: string, runKey: string): string {
+  return `run-${shortHash(JSON.stringify([prefixName, runKey]))}`;
 }
 
 export function ensureCacheDir(dir: string): void {

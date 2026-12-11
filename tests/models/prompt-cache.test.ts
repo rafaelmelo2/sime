@@ -300,6 +300,32 @@ describe("cache do slot no Model Manager", () => {
     expect(slots.calls).toEqual(["save conv"]);
   });
 
+  test("pedido de agente: salva a conversa, aquece o prefixo do agente uma vez e restaura nas próximas", async () => {
+    const { dir, slots, screen } = setup();
+    const a = screen(1001);
+    const agent = { prefix: { system: "AGENTE", tools: [] }, runKey: "tarefa 1" };
+    const main = { prefix: PREFIX, runKey: "oi" };
+    a.manager.setConversation("s1", () => PREFIX);
+    await a.manager.acquire("primary");
+    const step = async (use: typeof main) => {
+      const leave = await a.manager.beginTurn();
+      await a.manager.prepareSlot(undefined, use);
+      leave();
+    };
+    // Sem a pessoa digitar (benchmark), o prefixo da conversa é aquecido na hora e salvo.
+    await step(main);
+    expect(slots.calls).toEqual(["warm", "save prefix"]);
+    await step(agent);
+    await step(agent);
+    expect(slots.calls.slice(2)).toEqual(["save conv", "warm", "save prefix"]);
+    await step(main);
+    expect(slots.calls.slice(5)).toEqual(["restore conv"]);
+    // Outra execução do mesmo agente começa do prefixo salvo, sem reler.
+    await step({ ...agent, runKey: "tarefa 2" });
+    expect(slots.calls.slice(6)).toEqual(["save conv", "restore prefix"]);
+    expect(readdirSync(dir).filter((name) => name.startsWith("prefix-"))).toHaveLength(2);
+  });
+
   test("modo longo (KV na RAM) não é salvo: o arquivo teria vários GB", async () => {
     const { world, slots, screen } = setup();
     const a = screen(1001);

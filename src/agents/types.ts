@@ -54,6 +54,11 @@ export type AgentRunRequest = Readonly<{
   extraContext?: string;
   /** Força o degrau; sem ele vale o `model` do agente. `strong` sem modelo forte usa o local. */
   providerTier?: ProviderTier;
+  /**
+   * Se o agente esgotar os passos sem resposta final, ganha mais um passo para escrevê-la (o
+   * dossiê do `contextualizer` não pode se perder no limite de passos).
+   */
+  requireFinalAnswer?: boolean;
   /** 0 = conversa principal; o limite de recursão vale a partir daqui (SPEC §9). */
   depth: number;
   signal: AbortSignal;

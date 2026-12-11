@@ -31,6 +31,8 @@ export type ExecutePlanRequest = Readonly<{
   maxAttempts?: number;
   /** Escada de escalada por agente (SPEC §10); sem ela, só há tentativas locais. */
   escalationFor?: (agentId: string) => Escalation;
+  /** Dossiê do turno (ADR 0011, decisão 4), anexado a todas as tarefas antes das dependências. */
+  sharedContext?: string;
   // Fase 6 (execução paralela): um limite de concorrência entra aqui; hoje a execução é sequencial.
 }>;
 
@@ -43,11 +45,13 @@ export function clipText(text: string, limit: number): string {
 function buildExtraContext(
   task: PlannedTask,
   outcomes: ReadonlyMap<string, TaskOutcome>,
+  shared: string | undefined,
 ): string | undefined {
   const parts = task.dependsOn.map((id) => {
     const output = clipText(outcomes.get(id)?.output ?? "", MAX_DEPENDENCY_CHARS);
     return `Resultado da tarefa ${id}:\n${output}`;
   });
+  if (shared) parts.unshift(shared);
   return parts.length > 0 ? parts.join("\n\n") : undefined;
 }
 
@@ -63,7 +67,7 @@ async function runTask(
     request: {
       agentId: task.agent,
       task: task.goal,
-      extraContext: buildExtraContext(task, outcomes),
+      extraContext: buildExtraContext(task, outcomes, context.sharedContext),
       depth: context.depth,
       signal: context.signal,
     },

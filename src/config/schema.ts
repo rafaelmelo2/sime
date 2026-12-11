@@ -57,6 +57,14 @@ export type RemoteEffort = z.infer<typeof RemoteEffortSchema>;
 export const CloudConsentSchema = z.enum(["ask", "allow", "deny"]);
 export type CloudConsent = z.infer<typeof CloudConsentSchema>;
 
+/**
+ * Arquitetura da conversa principal (ADR 0011): `orchestrator` = orquestrador enxuto que junta
+ * contexto e delega aos especialistas; `single` = a conversa com todas as ferramentas (ADR 0004).
+ */
+export const HarnessModeSchema = z.enum(["orchestrator", "single"]);
+export type HarnessMode = z.infer<typeof HarnessModeSchema>;
+export const DEFAULT_HARNESS_MODE: HarnessMode = "single";
+
 export const SimeConfigSchema = z.object({
   version: z.literal(1),
   runtime: z.object({
@@ -77,6 +85,8 @@ export const SimeConfigSchema = z.object({
   }),
   /** Busca na web: sem `searxngUrl` a ferramenta `web_search` não existe (SPEC §18, ADR 0006). */
   web: z.object({ searxngUrl: z.url().optional() }).optional(),
+  /** Ausente = `DEFAULT_HARNESS_MODE`. */
+  harness: z.object({ mode: HarnessModeSchema.default(DEFAULT_HARNESS_MODE) }).optional(),
   permissions: z.object({
     /** Pastas que o sime pode ler além do workspace atual. */
     extraReadRoots: z.array(z.string()).default([]),

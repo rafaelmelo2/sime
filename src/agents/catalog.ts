@@ -102,3 +102,16 @@ export function describeAgentsForPrompt(catalog: AgentCatalog): string {
     .map((agent) => `- ${agent.id}: ${agent.description}`)
     .join("\n");
 }
+
+/** Agente que monta o dossiê do `gather_context` (ADR 0011); não entra na lista de delegação. */
+export const CONTEXT_AGENT_ID = "contextualizer";
+
+/** Catálogo sem os agentes internos: o que o orquestrador e o planner podem escolher. */
+export function delegableCatalog(catalog: AgentCatalog): AgentCatalog {
+  const visible = catalog.list().filter((agent) => agent.id !== CONTEXT_AGENT_ID);
+  return {
+    list: () => visible,
+    get: (id) => (id === CONTEXT_AGENT_ID ? undefined : catalog.get(id)),
+    warnings: catalog.warnings,
+  };
+}

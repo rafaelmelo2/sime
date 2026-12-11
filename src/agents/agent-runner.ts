@@ -116,11 +116,57 @@ function lastAssistantText(messages: readonly ChatMessage[]): string {
   return "";
 }
 
+/** O último passo foi uma resposta (texto sem chamada de ferramenta). */
+function endsWithText(messages: readonly ChatMessage[]): boolean {
+  const last = messages.at(-1);
+  return last?.role === "assistant" && last.toolCalls.length === 0 && last.content.trim() !== "";
+}
+
 function countSteps(messages: readonly ChatMessage[]): number {
   return messages.filter((message) => message.role === "assistant").length;
 }
 
 type Execution = Readonly<{ ok: boolean; output: string; steps: number }>;
+
+const FINAL_ANSWER_NOTE =
+  "Limite de passos atingido. Escreva agora a resposta final com o que já encontrou, sem chamar ferramentas.";
+
+type TurnSetup = Readonly<{
+  provider: ModelProvider;
+  registry: ReturnType<typeof createToolRegistry>;
+  runId: string;
+}>;
+
+function runAgentTurn(
+  deps: AgentRunnerDeps,
+  request: AgentRunRequest,
+  setup: TurnSetup,
+  messages: readonly ChatMessage[],
+  maxSteps: number,
+): Promise<ChatMessage[]> {
+  return runTurn({
+    provider: setup.provider,
+    registry: setup.registry,
+    messages,
+    toolContext: { ...deps.toolContext, signal: request.signal },
+    bus: createScopedBus(deps.bus, setup.runId),
+    maxSteps,
+  });
+}
+
+/**
+ * Agente que esgotou os passos sem resposta final ganha mais um passo pedindo a resposta. As
+ * mesmas ferramentas ficam no pedido: trocá-las mudaria o prefixo e o servidor releria tudo.
+ */
+async function askFinalAnswer(
+  deps: AgentRunnerDeps,
+  request: AgentRunRequest,
+  setup: TurnSetup,
+  history: readonly ChatMessage[],
+): Promise<ChatMessage[]> {
+  const note: ChatMessage = { role: "user", content: FINAL_ANSWER_NOTE };
+  return [note, ...(await runAgentTurn(deps, request, setup, [...history, note], 1))];
+}
 
 async function execute(
   agent: AgentDefinition,
@@ -129,15 +175,16 @@ async function execute(
   setup: Readonly<{ provider: ModelProvider; runId: string }>,
 ): Promise<Execution> {
   const messages = await buildMessages(agent, request, deps);
+  const turn: TurnSetup = {
+    ...setup,
+    registry: createToolRegistry(buildAgentTools(agent, deps, request.depth)),
+  };
   try {
-    const produced = await runTurn({
-      provider: setup.provider,
-      registry: createToolRegistry(buildAgentTools(agent, deps, request.depth)),
-      messages,
-      toolContext: { ...deps.toolContext, signal: request.signal },
-      bus: createScopedBus(deps.bus, setup.runId),
-      maxSteps: agent.maxSteps,
-    });
+    const produced = await runAgentTurn(deps, request, turn, messages, agent.maxSteps);
+    const finalAnswerMissing =
+      request.requireFinalAnswer === true && !request.signal.aborted && !endsWithText(produced);
+    if (finalAnswerMissing)
+      produced.push(...(await askFinalAnswer(deps, request, turn, [...messages, ...produced])));
     const steps = countSteps(produced);
     if (request.signal.aborted) return { ok: false, output: "cancelado", steps };
     const output = lastAssistantText(produced);

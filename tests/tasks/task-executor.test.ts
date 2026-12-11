@@ -104,3 +104,21 @@ test("cancelamento marca o restante como skipped", async () => {
   expect(outcomes.map((o) => o.status)).toEqual(["completed", "skipped", "skipped"]);
   expect(s.requests).toHaveLength(1);
 });
+
+test("dossiê do turno vai em todas as tarefas, antes do resultado das dependências", async () => {
+  const s = setup(() => ({}));
+  await executePlan({
+    ...base,
+    plan,
+    runAgent: s.runAgent,
+    bus: s.bus,
+    signal: new AbortController().signal,
+    sharedContext: "DOSSIÊ",
+  });
+  expect(s.requests.map((request) => request.extraContext?.split("\n\n")[0])).toEqual([
+    "DOSSIÊ",
+    "DOSSIÊ",
+    "DOSSIÊ",
+  ]);
+  expect(s.requests[1]?.extraContext).toContain("Resultado da tarefa a");
+});

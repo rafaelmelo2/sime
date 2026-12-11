@@ -10,6 +10,8 @@ export type DelegateToolOptions = Readonly<{
   depth: number;
   /** Signal do turno; sem ele, usa o do contexto da chamada. */
   getSignal?: () => AbortSignal | undefined;
+  /** Dossiê do turno (ADR 0011, decisão 4): vai junto da tarefa sem o modelo precisar copiá-lo. */
+  getSharedContext?: () => string | undefined;
 }>;
 
 const DelegateInputSchema = z.object({
@@ -27,9 +29,11 @@ export function createDelegateTool(options: DelegateToolOptions): RegisteredTool
     inputSchema: DelegateInputSchema,
     describeCall: (input) => `Delegar a ${input.agent}: ${input.task}`,
     run: async (input, context) => {
+      const shared = options.getSharedContext?.();
       const result = await options.runAgent({
         agentId: input.agent,
         task: input.task,
+        ...(shared ? { extraContext: shared } : {}),
         depth: options.depth,
         signal: options.getSignal?.() ?? context.signal,
       });

@@ -3,6 +3,7 @@ import type { PromptPrefix } from "../providers/types.ts";
 import type { InstanceLease } from "./instance-lease.ts";
 import type { LlamaServer, LlamaServerOptions } from "./llama-server.ts";
 import type { RunRegistry } from "./run-registry.ts";
+import type { SlotUse } from "./slot-cache.ts";
 import type { SlotClient } from "./slot-client.ts";
 
 /** Tipos do Model Manager (ADR 0008 e 0009); a implementação fica em `model-manager.ts`. */
@@ -103,6 +104,9 @@ export type ModelManager = Readonly<{
   detach: () => void;
   /** Conversa ativa desta tela e o prefixo fixo do pedido dela (ADR 0009). */
   setConversation: (id: string, prefix: () => PromptPrefix | null) => void;
-  /** Antes de cada pedido, com a vez na fila: restaura a conversa desta tela no slot. */
-  prepareSlot: (signal?: AbortSignal) => Promise<void>;
+  /**
+   * Antes de cada pedido, com a vez na fila: restaura a conversa desta tela no slot ou, com `use`
+   * de um agente (prefixo diferente do da conversa), o prefixo aquecido dele (ADR 0011).
+   */
+  prepareSlot: (signal?: AbortSignal, use?: SlotUse) => Promise<void>;
 }>;

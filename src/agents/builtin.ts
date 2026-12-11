@@ -1,5 +1,6 @@
 import analystAgent from "../../agents/analyst.md" with { type: "text" };
 import automatorAgent from "../../agents/automator.md" with { type: "text" };
+import contextualizerAgent from "../../agents/contextualizer.md" with { type: "text" };
 import debuggerAgent from "../../agents/debugger.md" with { type: "text" };
 import developerAgent from "../../agents/developer.md" with { type: "text" };
 import documenterAgent from "../../agents/documenter.md" with { type: "text" };
@@ -19,4 +20,5 @@ export const BUILTIN_AGENT_SOURCES: readonly Readonly<{ file: string; text: stri
   { file: "researcher.md", text: researcherAgent },
   { file: "analyst.md", text: analystAgent },
   { file: "automator.md", text: automatorAgent },
+  { file: "contextualizer.md", text: contextualizerAgent },
 ];
