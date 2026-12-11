@@ -51,7 +51,7 @@ describe("linha de atividade", () => {
       9000,
     );
     // Atualização da mesma fase não zera o relógio dela.
-    expect(line(later, 12_000)).toBe("Lendo o pedido · 80% · 7s");
+    expect(line(later, 7000)).toBe("Lendo o pedido · 80% · 2s");
   });
 
   test("fila do modelo mostra a mensagem do núcleo; carregando o modelo diz isso", () => {
@@ -126,32 +126,15 @@ describe("linha de atividade", () => {
     expect(finishedTurnSummary(failed, idle, 38_000)).toBeNull();
   });
 
-  test("primeira leitura depois de carregar o modelo explica a demora; a seguinte não", () => {
-    const read = (state: ActivityState) =>
-      reduceActivity(
-        reduceActivity(
-          state,
-          { type: "turn.activity", phase: "reading-prompt", message: "Lendo o pedido · 37%" },
-          0,
-        ),
-        { type: "turn.activity", phase: "responding", message: "" },
-        0,
-      );
-    const loaded = run([
-      [{ type: "model.loaded", modelId: "m", contextTokens: 1 }, 0],
+  test("leitura lenta do pedido explica a demora; leitura curta (com cache) não", () => {
+    const reading = run([
       [{ type: "user.message", text: "oi" }, 0],
       [{ type: "turn.activity", phase: "reading-prompt", message: "Lendo o pedido · 37%" }, 0],
     ]);
-    expect(line(loaded, 9000)).toBe(
-      "Lendo o pedido · 37% (a primeira leitura demora; as próximas são rápidas) · 9s",
+    expect(line(reading, 2000)).toBe("Lendo o pedido · 37% · 2s");
+    expect(line(reading, 9000)).toBe(
+      "Lendo o pedido · 37% (leitura completa; depois fica rápido) · 9s",
     );
-    const nextTurn = run([[{ type: "user.message", text: "de novo" }, 0]]);
-    const again = reduceActivity(
-      { ...read(loaded), turn: nextTurn.turn },
-      { type: "turn.activity", phase: "reading-prompt", message: "Lendo o pedido · 90%" },
-      0,
-    );
-    expect(line(again, 1000)).toBe("Lendo o pedido · 90% · 1s");
   });
 
   test("rodapé conta o estado do modelo local", () => {

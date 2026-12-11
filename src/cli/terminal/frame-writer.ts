@@ -25,6 +25,8 @@ export class FrameWriter extends EventEmitter {
   readonly isTTY = true;
   private previous: string[] = [];
   private needsClear = false;
+  /** Fechado ao devolver a tela normal: quadro atrasado do Ink não pode cair nela. */
+  private closed = false;
   private readonly onResize = () => {
     // Ao mudar de tamanho o terminal pode refazer as linhas: redesenha tudo do zero.
     this.previous = [];
@@ -47,6 +49,10 @@ export class FrameWriter extends EventEmitter {
 
   /** Quadro do Ink (texto com `\n`); vazio ou OSC (cópia) passa direto. */
   write(data: string | Uint8Array, callback?: () => void): boolean {
+    if (this.closed) {
+      callback?.();
+      return true;
+    }
     if (typeof data !== "string" || data === "" || data.startsWith("\x1b]")) {
       if (data !== "")
         this.target.write(typeof data === "string" ? data : Buffer.from(data).toString());
@@ -70,7 +76,12 @@ export class FrameWriter extends EventEmitter {
     return true;
   }
 
+  close(): void {
+    this.closed = true;
+  }
+
   dispose(): void {
+    this.closed = true;
     this.target.off("resize", this.onResize);
   }
 }

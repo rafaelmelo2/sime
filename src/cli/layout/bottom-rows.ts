@@ -123,11 +123,15 @@ function approvalRows(approval: PendingApproval, columns: number): Row[] {
   ];
 }
 
+/** O que sobra no mínimo para a direita do rodapé quando a esquerda é longa. */
+const FOOTER_RIGHT_MIN = 12;
+
+/** A esquerda (estado do modelo) tem prioridade; a dica ou o aviso da direita se encolhe. */
 function footerRow(footer: FooterView, columns: number): Row {
   const available = Math.max(0, columns - 2);
-  const right = truncate(footer.right, available);
-  const leftRoom = Math.max(0, available - textWidth(right) - 2);
-  const left = truncate(footer.left, leftRoom);
+  const rightWanted = Math.min(textWidth(footer.right), FOOTER_RIGHT_MIN);
+  const left = truncate(footer.left, Math.max(0, available - rightWanted - 2));
+  const right = truncate(footer.right, Math.max(0, available - textWidth(left) - 2));
   const gap = " ".repeat(Math.max(0, available - textWidth(left) - textWidth(right)));
   return line([
     { text: ` ${left}`, style: DIM },

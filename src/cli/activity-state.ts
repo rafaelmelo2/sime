@@ -28,8 +28,6 @@ export type ActivityState = Readonly<{
   reasoning: string;
   agents: Readonly<Record<string, string>>;
   model: ModelState;
-  /** Modelo recém-carregado: a primeira leitura do prompt é a lenta (sem cache). */
-  firstRead: boolean;
 }>;
 
 const REASONING_KEEP_CHARS = 2000;
@@ -37,7 +35,7 @@ const REASONING_KEEP_CHARS = 2000;
 export const SUMMARY_MIN_MS = 10_000;
 
 export function createActivityState(): ActivityState {
-  return { turn: null, reasoning: "", agents: {}, model: { kind: "unknown" }, firstRead: false };
+  return { turn: null, reasoning: "", agents: {}, model: { kind: "unknown" } };
 }
 
 function startTurn(now: number): TurnView {
@@ -59,9 +57,6 @@ function applyPhase(
   if (event.phase === "idle") return { ...state, turn: null, reasoning: "" };
   const turn = state.turn ?? startTurn(now);
   const agent = event.agentRunId ? (state.agents[event.agentRunId] ?? "subagente") : null;
-  // Leu o prompt inteiro uma vez: daqui em diante o servidor reaproveita o cache.
-  const finishedFirstRead =
-    state.firstRead && turn.phase === "reading-prompt" && event.phase !== "reading-prompt";
   const restartsReasoning = event.phase === "reasoning" && turn.phase !== "reasoning";
   return {
     ...state,
@@ -73,15 +68,14 @@ function applyPhase(
       agent,
     },
     reasoning: restartsReasoning ? "" : state.reasoning,
-    firstRead: state.firstRead && !finishedFirstRead,
   };
 }
 
 function reduceModel(state: ActivityState, event: SimeEvent, now: number): ActivityState {
   if (event.type === "model.loading") {
-    return { ...state, model: { kind: "loading", since: now }, firstRead: true };
+    return { ...state, model: { kind: "loading", since: now } };
   }
-  if (event.type === "model.loaded") return { ...state, model: { kind: "ready" }, firstRead: true };
+  if (event.type === "model.loaded") return { ...state, model: { kind: "ready" } };
   if (event.type === "model.unloaded") return { ...state, model: { kind: "asleep" } };
   return state;
 }
@@ -124,7 +118,15 @@ function seconds(since: number, now: number): number {
   return Math.max(0, Math.floor((now - since) / 1000));
 }
 
-function phaseLabel(turn: TurnView, state: ActivityState, pending: readonly PendingTool[]): string {
+/** Leitura que passa disso é a do pedido inteiro (sem cache); vale explicar a demora. */
+const SLOW_READ_MS = 3000;
+
+function phaseLabel(
+  turn: TurnView,
+  state: ActivityState,
+  pending: readonly PendingTool[],
+  now: number,
+): string {
   switch (turn.phase) {
     case "queued":
       return turn.message || "Na fila";
@@ -132,9 +134,8 @@ function phaseLabel(turn: TurnView, state: ActivityState, pending: readonly Pend
       return "Buscando contexto do projeto";
     case "reading-prompt": {
       const label = turn.message || "Lendo o pedido";
-      return state.firstRead
-        ? `${label} (a primeira leitura demora; as próximas são rápidas)`
-        : label;
+      const slow = now - turn.phaseStartedAt >= SLOW_READ_MS;
+      return slow ? `${label} (leitura completa; depois fica rápido)` : label;
     }
     case "waiting-model":
       return state.model.kind === "loading" ? "Carregando modelo" : "Pensando";
@@ -170,7 +171,7 @@ export function activityLine(
   if (hasApproval || turn.phase === "waiting-approval") {
     return { text: `Aguardando sua aprovação · ${elapsed}`, isWaitingForPerson: true };
   }
-  const label = phaseLabel(turn, state, pending);
+  const label = phaseLabel(turn, state, pending, now);
   const who = turn.agent ? `${turn.agent}: ` : "";
   return { text: `${who}${label} · ${elapsed}`, isWaitingForPerson: false };
 }

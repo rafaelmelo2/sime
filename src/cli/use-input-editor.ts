@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import {
   deleteBackward,
   deleteForward,
+  deleteToLineStart,
   EMPTY_INPUT,
   fromText,
   type InputBuffer,
@@ -79,6 +80,7 @@ export function useInputEditor({ onSubmit, initial = "" }: Options): InputEditor
     if (key.end) return apply(lineEnd(current), "moved");
     if (key.backspace || key.delete) return apply(deleteBackward(current), "typed");
     if (key.ctrl && input === "d") return apply(deleteForward(current), "typed");
+    if (key.ctrl && input === "u") return apply(deleteToLineStart(current), "typed");
     if (key.ctrl || key.meta || key.escape || key.tab || input === "") return "ignored";
     return apply(insertText(current, input), "typed");
   }

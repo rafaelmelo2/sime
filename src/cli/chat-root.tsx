@@ -15,28 +15,36 @@ import { useTerminalSize } from "./use-terminal-size.ts";
 /** O que a tela precisa para abrir de fato: o harness e o estado de antes de assinar. */
 export type ChatBoot = Readonly<{ harness: Harness; initialEvents: readonly SimeEvent[] }>;
 
-type RootProps = Readonly<{
-  start: () => Promise<ChatBoot>;
-  mouse?: MouseSource;
-  /** Ctrl+C duas vezes enquanto abre: não há harness para desligar, quem encerra é o processo. */
-  onAbort: () => void;
-}>;
+type RootProps = Readonly<{ start: () => Promise<ChatBoot>; mouse?: MouseSource }>;
 
 const ABORT_WINDOW_MS = 2000;
 
+/** O que a pessoa deixou na abertura: texto na entrada e mensagens já enviadas (na fila). */
+type Typed = { text: string; queued: string[] };
+
 /**
  * A tela abre na hora, com "Iniciando…" na linha de atividade, enquanto o modelo e o índice
- * sobem. O que a pessoa digita nesse meio tempo fica na entrada; Enter só vale depois.
+ * sobem. O que se digita fica na entrada; Enter põe a mensagem na fila, que sai quando abrir.
+ * Ctrl+C duas vezes sai pelo mesmo caminho do /exit: espera a abertura terminar (para nada
+ * ficar ligado sem dono), desliga o harness e desmonta a tela.
  */
-export function ChatRoot({ start, mouse, onAbort }: RootProps): ReactNode {
+export function ChatRoot({ start, mouse }: RootProps): ReactNode {
   const { exit } = useApp();
-  const [boot, setBoot] = useState<{ ready: ChatBoot; typed: string } | null>(null);
+  const [boot, setBoot] = useState<{ ready: ChatBoot; typed: Typed } | null>(null);
+  const [aborting, setAborting] = useState(false);
+  const abortRef = useRef(false);
   const startedAt = useRef(Date.now());
-  const typed = useRef("");
+  const typed = useRef<Typed>({ text: "", queued: [] });
   useEffect(() => {
     start().then(
-      (ready) => setBoot({ ready, typed: typed.current }),
-      (error: unknown) => exit(error instanceof Error ? error : new Error(String(error))),
+      (ready) => {
+        if (!abortRef.current) return setBoot({ ready, typed: typed.current });
+        void ready.harness.shutdown().finally(() => exit());
+      },
+      (error: unknown) => {
+        if (abortRef.current) return exit();
+        exit(error instanceof Error ? error : new Error(String(error)));
+      },
     );
   }, [start, exit]);
   if (boot) {
@@ -46,7 +54,8 @@ export function ChatRoot({ start, mouse, onAbort }: RootProps): ReactNode {
         harness={harness}
         mouse={mouse}
         initialEvents={initialEvents}
-        initialInput={boot.typed}
+        initialInput={boot.typed.text}
+        initialQueue={boot.typed.queued}
       />
     );
   }
@@ -54,9 +63,13 @@ export function ChatRoot({ start, mouse, onAbort }: RootProps): ReactNode {
     <BootScreen
       startedAt={startedAt.current}
       mouse={mouse}
-      onAbort={onAbort}
-      onTyped={(text) => {
-        typed.current = text;
+      aborting={aborting}
+      onAbort={() => {
+        abortRef.current = true;
+        setAborting(true);
+      }}
+      onTyped={(next) => {
+        typed.current = next;
       }}
     />
   );
@@ -65,19 +78,22 @@ export function ChatRoot({ start, mouse, onAbort }: RootProps): ReactNode {
 type BootProps = Readonly<{
   startedAt: number;
   mouse?: MouseSource;
+  aborting: boolean;
   onAbort: () => void;
-  onTyped: (text: string) => void;
+  onTyped: (typed: Typed) => void;
 }>;
 
-function BootScreen({ startedAt, mouse, onAbort, onTyped }: BootProps): ReactNode {
+function BootScreen({ startedAt, mouse, aborting, onAbort, onTyped }: BootProps): ReactNode {
   const { columns, rows } = useTerminalSize();
   const now = useClock(true);
   const armedUntil = useRef(0);
   const [warning, setWarning] = useState(false);
-  const editor = useInputEditor({ onSubmit: () => {} });
-  onTyped(editor.buffer.text);
+  const [queued, setQueued] = useState<string[]>([]);
+  const editor = useInputEditor({ onSubmit: (line) => setQueued((current) => [...current, line]) });
+  onTyped({ text: editor.buffer.text, queued });
   useEffect(() => mouse?.onPaste?.((text) => editor.paste(text)), [mouse, editor.paste]);
   useInput((input, key) => {
+    if (aborting) return;
     for (const event of splitKeyChunk(input, key)) {
       if (event.key.ctrl && event.input === "c") {
         if (Date.now() < armedUntil.current) return onAbort();
@@ -85,24 +101,29 @@ function BootScreen({ startedAt, mouse, onAbort, onTyped }: BootProps): ReactNod
         setWarning(true);
         continue;
       }
-      // Enter ainda não envia: o texto espera a tela abrir.
-      if (!event.key.return) editor.handleKey(event.input, event.key);
+      editor.handleKey(event.input, event.key);
     }
   });
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
+  const armed = warning && now < armedUntil.current;
   const bottom = bottomRows({
     columns,
-    activity: { text: `Iniciando o modelo e o índice · ${seconds}s`, isWaitingForPerson: false },
+    activity: {
+      text: aborting
+        ? `Encerrando: esperando o modelo terminar de abrir · ${seconds}s`
+        : `Iniciando o modelo e o índice · ${seconds}s`,
+      isWaitingForPerson: false,
+    },
     spinnerGlyph: spinnerFrame(now),
     reasoning: [],
-    queued: [],
+    queued,
     input: editor.buffer,
-    placeholder: "Pode ir escrevendo; Enter vale quando abrir",
+    placeholder: "Pode ir escrevendo; Enter põe na fila até abrir",
     approval: null,
     footer: {
       left: "sime",
-      right: warning && now < armedUntil.current ? "Ctrl+C de novo para sair" : "Abrindo…",
-      isFlash: warning && now < armedUntil.current,
+      right: armed ? "Ctrl+C de novo para sair" : "Abrindo…",
+      isFlash: armed,
     },
   });
   const height = Math.max(bottom.length, rows);

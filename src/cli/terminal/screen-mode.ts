@@ -32,8 +32,10 @@ export function enterFullScreen(
   const restore = () => {
     if (restored) return;
     restored = true;
-    stdout.write(PASTE_OFF + MOUSE_OFF + LEAVE_ALT_SCREEN + SHOW_CURSOR);
+    // Antes de sair da tela alternativa: quem desenha (o FrameWriter) para de escrever, senão um
+    // quadro atrasado cai em posição absoluta na tela normal e apaga o que o shell mostrava.
     onRestore();
+    stdout.write(PASTE_OFF + MOUSE_OFF + LEAVE_ALT_SCREEN + SHOW_CURSOR);
     proc.off("exit", restore);
     for (const signal of RESTORE_SIGNALS) proc.off(signal, restore);
   };

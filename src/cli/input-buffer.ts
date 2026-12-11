@@ -78,3 +78,9 @@ export function lineEnd(buffer: InputBuffer): InputBuffer {
 export function fromText(text: string): InputBuffer {
   return { text, cursor: text.length };
 }
+
+/** Ctrl+U: apaga do cursor até o início da linha, como no shell. */
+export function deleteToLineStart(buffer: InputBuffer): InputBuffer {
+  const start = buffer.text.lastIndexOf("\n", buffer.cursor - 1) + 1;
+  return { text: buffer.text.slice(0, start) + buffer.text.slice(buffer.cursor), cursor: start };
+}

@@ -53,6 +53,8 @@ export type AppProps = Readonly<{
   initialEvents?: readonly SimeEvent[];
   /** O que a pessoa digitou enquanto o sime abria. */
   initialInput?: string;
+  /** Mensagens enviadas enquanto o sime abria: saem pela fila assim que a tela abre. */
+  initialQueue?: readonly string[];
 }>;
 
 function indexLabel(harness: Harness): string {
@@ -63,7 +65,8 @@ function indexLabel(harness: Harness): string {
   return `${files} arquivos · ${stats.chunks} trechos`;
 }
 
-export function App({ harness, mouse, copy, initialEvents, initialInput }: AppProps): ReactNode {
+export function App(props: AppProps): ReactNode {
+  const { harness, mouse, copy, initialEvents, initialInput, initialQueue } = props;
   const { exit } = useApp();
   const { stdout } = useStdout();
   const { columns, rows: terminalRows } = useTerminalSize();
@@ -98,7 +101,10 @@ export function App({ harness, mouse, copy, initialEvents, initialInput }: AppPr
     };
     addHeader();
     const stop = harness.bus.onAny((event) => {
-      if (event.type === "status" && event.transient) showFlash.current(event.message, FLASH_MS);
+      // No rodapé vai só o começo do aviso ("Indexação concluída em 0.2s"); o detalhe sobra.
+      if (event.type === "status" && event.transient) {
+        showFlash.current(event.message.split(":")[0] ?? event.message, FLASH_MS);
+      }
       dispatch({ kind: "bus", event, at: Date.now(), status: harness.getStatus() });
       if (event.type.startsWith("session.")) {
         setScroll(FOLLOW_END);
@@ -111,6 +117,13 @@ export function App({ harness, mouse, copy, initialEvents, initialInput }: AppPr
     }
     return stop;
   }, [harness, initialEvents]);
+
+  const queuedAtBoot = useRef(initialQueue ?? []);
+  useEffect(() => {
+    const waiting = queuedAtBoot.current;
+    queuedAtBoot.current = [];
+    for (const text of waiting) queue.submit(text, false);
+  });
 
   // Turno terminou por um caminho que não passou pela fila: ela manda a próxima.
   useEffect(() => {

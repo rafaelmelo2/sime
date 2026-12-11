@@ -287,6 +287,14 @@ describe("tela cheia", () => {
     app.stdin.write("\r");
     await settle();
     expect(harness.calls).toEqual(["send:>abcd"]);
+    app.stdin.write("apagar isto");
+    await settle();
+    app.stdin.write("\x1b[D");
+    await settle();
+    app.stdin.write("\x15");
+    await settle();
+    // Ctrl+U apaga do cursor até o início; o que estava depois do cursor fica.
+    expect(app.lastFrame()).toMatch(/› o\s*\n/);
     app.unmount();
   });
 
@@ -331,10 +339,18 @@ describe("tela cheia", () => {
     const app = render(<App harness={harness} initialEvents={initialEvents} />);
     await settle();
     expect(app.lastFrame()).toContain("local · modelo-x · pronto");
-    harness.bus.emit({ type: "status", message: "Indexação concluída em 0.2s", transient: true });
+    harness.bus.emit({
+      type: "status",
+      message:
+        "Indexação concluída em 0.2s: 3 arquivos verificados, 0 atualizados, 0 removidos, 0 com falha.",
+      transient: true,
+    });
     await settle();
     const lines = (app.lastFrame() ?? "").split("\n");
+    // O estado do modelo não é cortado pelo aviso; o aviso vai curto.
+    expect(lines.at(-1)).toContain("local · modelo-x · pronto");
     expect(lines.at(-1)).toContain("Indexação concluída em 0.2s");
+    expect(lines.at(-1)).not.toContain("verificados");
     expect(lines.slice(0, -1).join("\n")).not.toContain("Indexação concluída");
     app.unmount();
   });

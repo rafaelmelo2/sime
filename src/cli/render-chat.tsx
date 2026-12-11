@@ -1,5 +1,4 @@
 import { render } from "ink";
-import type { Harness } from "../harness/types.ts";
 import { type ChatBoot, ChatRoot } from "./chat-root.tsx";
 import { runPlainChat } from "./plain-chat.ts";
 import { FrameWriter, type TerminalOutput } from "./terminal/frame-writer.ts";
@@ -21,68 +20,94 @@ export function fullScreenInkOptions(output: TerminalOutput, stdin: NodeJS.ReadS
     stdout: writer as unknown as NodeJS.WriteStream,
     stdin,
   } as const;
-  return { options, dispose: () => writer.dispose() };
-}
-
-/** Frase que fica na tela normal depois de sair; sem mensagem nenhuma, não há o que retomar. */
-export function exitSummary(sessionId: string, hadMessages: boolean): string {
-  if (!hadMessages) return "";
-  return `Sessão ${sessionId} salva. Para continuar: abra o sime e use /resume.\n`;
+  return { options, close: () => writer.close(), dispose: () => writer.dispose() };
 }
 
 /**
- * Tela cheia (tela alternativa + mouse + colar entre colchetes) quando stdin e stdout são
- * terminal; senão, modo simples por linhas. A tela abre antes de o modelo e o índice subirem
- * (`start`). O terminal volta ao normal sempre: no fim, em erro e nos sinais.
- * O Ctrl+C é tratado pela tela (duas vezes para sair), por isso o Ink não sai sozinho.
+ * Frase que fica na tela normal depois de sair; sem mensagem nenhuma, não há o que retomar.
+ * O /resume aceita a posição na lista (a mais recente é a 1), que é mais curta que o id.
  */
-export async function renderChat(start: () => Promise<ChatBoot>): Promise<void> {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    return runPlainChat((await start()).harness);
-  }
-  const opened: { harness: Harness | null } = { harness: null };
+export function exitSummary(hadMessages: boolean): string {
+  if (!hadMessages) return "";
+  return "Conversa salva. Para continuar: abra o sime nesta pasta e use /resume 1.\n";
+}
+
+/** O que a tela cheia usa do processo; nos testes, um falso. */
+export type FullScreenDeps = Readonly<{
+  stdin: NodeJS.ReadStream;
+  stdout: TerminalOutput;
+  proc: Readonly<{
+    on: (event: string, listener: (error?: unknown) => void) => unknown;
+    off: (event: string, listener: (error?: unknown) => void) => unknown;
+    /** Encerramento depois de erro solto (no sime, SIGTERM: passa pela limpeza do startChat). */
+    terminate: () => void;
+    writeError: (text: string) => void;
+  }>;
+}>;
+
+/**
+ * Tela cheia: tela alternativa, mouse e colar entre colchetes. Devolve a frase para a tela
+ * normal. Em todo caminho de saída (fim normal, erro, sinal) o FrameWriter fecha antes de a
+ * tela normal voltar, então nenhum quadro cai nela.
+ */
+export async function runFullScreen(
+  start: () => Promise<ChatBoot>,
+  deps: FullScreenDeps,
+): Promise<string> {
+  const { stdin, stdout, proc } = deps;
   let hadMessages = false;
   const watched = async (): Promise<ChatBoot> => {
     const boot = await start();
-    opened.harness = boot.harness;
     boot.harness.bus.onAny((event) => {
       if (event.type === "user.message") hadMessages = true;
     });
     return boot;
   };
-  const input = createMouseInput(process.stdin);
-  const restore = enterFullScreen(process.stdout, process, () => {
-    if (process.stdin.isTTY) process.stdin.setRawMode(false);
+  const input = createMouseInput(stdin);
+  const ink = fullScreenInkOptions(stdout, input.stdin);
+  const restore = enterFullScreen(stdout, proc, () => {
+    ink.close();
+    if (stdin.isTTY) stdin.setRawMode(false);
   });
-  // Erro solto não pode deixar o terminal preso na tela cheia: devolve a tela, mostra o erro
-  // e pede o encerramento pelo SIGTERM, que passa pela limpeza do startChat (servidor, índice).
   const onCrash = (error: unknown) => {
     restore();
     const detail = error instanceof Error ? (error.stack ?? error.message) : String(error);
-    process.stderr.write(`Erro inesperado no sime: ${detail}\n`);
-    process.kill(process.pid, "SIGTERM");
+    proc.writeError(`Erro inesperado no sime: ${detail}\n`);
+    proc.terminate();
   };
-  process.on("uncaughtException", onCrash);
-  process.on("unhandledRejection", onCrash);
-  const ink = fullScreenInkOptions(process.stdout, input.stdin);
+  proc.on("uncaughtException", onCrash);
+  proc.on("unhandledRejection", onCrash);
   try {
-    const instance = render(
-      <ChatRoot
-        start={watched}
-        mouse={input}
-        onAbort={() => process.kill(process.pid, "SIGINT")}
-      />,
-      ink.options,
-    );
+    const instance = render(<ChatRoot start={watched} mouse={input} />, ink.options);
     await instance.waitUntilExit();
   } finally {
-    process.off("uncaughtException", onCrash);
-    process.off("unhandledRejection", onCrash);
+    proc.off("uncaughtException", onCrash);
+    proc.off("unhandledRejection", onCrash);
     input.dispose();
-    ink.dispose();
     restore();
+    ink.dispose();
   }
-  if (opened.harness) {
-    process.stdout.write(exitSummary(opened.harness.getStatus().sessionId, hadMessages));
+  return exitSummary(hadMessages);
+}
+
+/**
+ * Tela cheia quando stdin e stdout são terminal; senão, modo simples por linhas. A tela abre
+ * antes de o modelo e o índice subirem (`start`). O Ctrl+C é tratado pela tela (duas vezes
+ * para sair), por isso o Ink não sai sozinho.
+ */
+export async function renderChat(start: () => Promise<ChatBoot>): Promise<void> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    return runPlainChat((await start()).harness);
   }
+  const summary = await runFullScreen(start, {
+    stdin: process.stdin,
+    stdout: process.stdout,
+    proc: {
+      on: (event, listener) => process.on(event, listener),
+      off: (event, listener) => process.off(event, listener),
+      terminate: () => process.kill(process.pid, "SIGTERM"),
+      writeError: (text) => process.stderr.write(text),
+    },
+  });
+  process.stdout.write(summary);
 }

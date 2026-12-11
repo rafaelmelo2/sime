@@ -388,3 +388,52 @@ Funcionou além dos itens: retrato em blocos truecolor (22x17 células, rosto re
 - N3: o último evento de modelo de antes da tela (inclusive "já carregado por outra tela") vai para a tela quando ela assina, sem passar pelo barramento.
 - Quadro: o Ink roda em `debug` e o `FrameWriter` (`src/cli/terminal/frame-writer.ts`) escreve só as linhas que mudaram, em posição absoluta; o quadro ocupa a janela inteira. Spinner a 4 quadros/s. Medido com o turno parado e o retrato na tela (truecolor): de ~39,5 KB/s (quadro inteiro, já a 4 quadros/s) para ~0,26 KB/s.
 - Ferramenta pendente sem spinner durante a aprovação; "Indexação concluída…" sem falhas vira aviso no rodapé (`status` com `transient`); entrada com cursor (← →, Home e End da linha, Backspace, Delete); aprovação de escrita com as 6 primeiras linhas; "(a primeira leitura demora; as próximas são rápidas)" na primeira leitura depois de carregar o modelo.
+
+## Terceira avaliação (2026-12-11, olhar novo, sem ter construído nem corrigido)
+
+Percorrido com `dist/sime` recém-compilado, em tmux 110x30 (`TERM=xterm-256color`, `COLORTERM=truecolor`, sem `TMUX`), `~/.sime` real (Qwen3.5-4B, janela 32k, embeddings na GPU), projeto de 2 arquivos em `/tmp`, uma e duas telas. Saída crua de cada tela gravada (`pipe-pane`) e passada por `tests/cli/support/vt-screen.ts`: a grade bateu linha a linha com o tmux depois do turno longo e depois de redimensionar. Windows Terminal não foi testado diretamente. Como o tmux redesenha a partir do próprio modelo, conferi à parte no xterm.js que `ESC[K` logo depois de escrever a última coluna não apaga o último caractere (bordas e separadores de largura total ficam inteiros).
+
+**Reprovado** por um defeito novo na saída por sinal (S1). O caminho normal (uso, `/exit`, Ctrl+C duplo depois de abrir) passou inteiro.
+
+### Mudanças conferidas
+
+- **N1 (rajadas): ok.** 6 Backspaces num pedaço apagam 6; 40 de uma vez limpam 3 linhas coladas; `\x0f\x0f` alterna Ctrl+O duas vezes sem deixar texto; Ctrl+O e Backspace em rajada com o modelo em repouso não acordam; Enter com 3 espaços não envia.
+- **N2 (colar e abertura): ok.** Colar entre colchetes (3 linhas) preserva as quebras e não envia; "responda só: ok\r" num pedaço envia. A tela abre em ~0,15 s com "Iniciando o modelo e o índice · Ns" e "Abrindo…"; o texto digitado nesse tempo ficou na entrada. `?2004h` ao entrar e `?2004l` em toda restauração.
+- **N3: ok.** "pronto" no rodapé na abertura da primeira e da segunda tela (depois do aviso da indexação).
+- **Desenho novo (FrameWriter): ok no uso.** 0 rolagens, 0 `\x1b[3J`, `?2026h`/`?2026l` pareados (892 e 188), um `2J` por redimensionamento. Parado: 0 B/s. Turno parado na fase: uma linha por quadro, ~134 B a ~4 quadros/s, ~560 B/s (o dobro dos ~256 esperados só porque a linha "Lendo o pedido · 31% (a primeira leitura…)" é longa; não é defeito). Streaming: ~5 KB/s. Resposta longa (8 parágrafos) em streaming sem salto. Redimensionar para 140x40, 80x24, 90x26 e 130x36 (inclusive durante o streaming) e voltar a 110x30: quadro certo em todos, igual à reconstrução.
+- **Rolagem: ok.** Roda (3 linhas), PgUp, End, "↓ N linhas abaixo · End volta ao fim".
+- **Seleção e cópia: ok.** Arrastar 3 linhas: OSC 52 e área de transferência do Windows com acentos certos, "Copiado!". Ctrl+C com seleção copia e não arma a saída.
+- **Aprovação: ok.** Negar: "⊘ Escrever resumo.md (negado)". Aprovar: arquivo criado (8 linhas). Ferramenta pendente com "◆" sem spinner, "◆ Aguardando sua aprovação · Ns", 6 primeiras linhas e "… (+2 linhas)", "Esc interrompe o turno" no rodapé.
+- **Fila: ok** na mesma tela ("na fila" ao lado, sai no fim) e entre telas ("Na fila, 1 na frente: outra tela do sime está usando o modelo").
+- **Cursor: ok.** ← → Home End, Backspace e Delete no meio do texto, com o cursor em vídeo inverso.
+- **"Indexação concluída" no rodapé: ok. "A primeira leitura demora": ok.**
+- **Repouso e volta: ok.** Rodapé "Modelo em repouso, acorda quando você digitar" nas duas telas; Esc, PgUp, End e rajadas não acordam; uma letra acorda ("Carregando modelo · 0s", pronto em ~2 s).
+- **Saída normal: ok.** `/exit` e Ctrl+C duplo: código 0, tela normal, mouse e colar desligados, cursor visível, `isig icanon echo`, nenhum `llama-server` sobrando depois de 1 e 2 telas e depois de sair durante a abertura.
+
+### Falha nova
+
+- **S1. Saída por sinal apaga a tela normal do terminal (média).** Quando o processo sai por SIGINT/SIGTERM/SIGHUP, `enterFullScreen` (`src/cli/terminal/screen-mode.ts`, ouvinte dos sinais) devolve a tela normal **antes** de o Ink desmontar; o último quadro do Ink (vazio) passa pelo `FrameWriter`, que escreve em posição absoluta na tela normal. Visto: com 26 linhas de saída do shell na tela, `kill -TERM` no sime apagou as linhas 1 a 18 e 27 a 30 (o comando digitado e a saída anterior somem) e o prompt foi parar na linha 30. O mesmo acontece no Ctrl+C duplo durante a abertura, porque `onAbort` manda SIGINT ao próprio processo (`src/cli/render-chat.tsx:73`): ali ainda sai um quadro com o spinner na linha 26 e depois a limpeza. Reproduzir: `seq 26; sime`, Ctrl+C duas vezes antes de abrir (ou `kill -TERM` depois). Correção provável: o `FrameWriter` para de escrever quando a tela é devolvida (fechar o writer dentro do `onRestore` de `render-chat.tsx:54`), ou desmontar o Ink antes de restaurar; e no Ctrl+C da abertura sair pelo mesmo caminho do `/exit` em vez de SIGINT. Vale um teste com `vt-screen`: depois de `LEAVE_ALT_SCREEN` não pode haver escrita.
+
+### Atritos de uso
+
+- **Enter durante a abertura some sem aviso.** A pessoa digita e aperta Enter; nada é enviado e nada diz isso, porque o placeholder "Pode ir escrevendo; Enter vale quando abrir" só aparece com a entrada vazia (`src/cli/chat-root.tsx:89` descarta o Enter). Melhor: guardar o Enter e enviar quando abrir, ou mostrar "Enter vale quando abrir" no rodapé enquanto houver texto.
+- **Eco antes da tela abrir.** O que se digita nos ~150 ms antes da tela alternativa sai ecoado no console e fica no scrollback depois de sair ("leia o README.md…" abaixo do comando). Baixo.
+- **"Embeddings passaram para a CPU: o modelo de chat precisa da VRAM."** entra no histórico na segunda tela, na primeira carga do modelo (`src/app/start-chat.ts:104` emite `status` sem `transient`). É detalhe interno; deveria ir para o rodapé como a indexação.
+- **"a primeira leitura demora; as próximas são rápidas"** volta a cada recarga depois do repouso, na 4ª ou 5ª mensagem; "primeira" soa errado ali. Sugestão: "(depois de carregar o modelo a leitura demora mais)".
+- **Aviso da indexação corta o nome do modelo** ("local · Qwen…  Indexação concluída em 0.4s: 2 arquivos verificados, 2 atualizados, 0 removidos, 0 com falha.") e diz "pronto" só depois. Basta "Índice em dia (2 arquivos)".
+- **Ctrl+U não limpa a entrada** (convenção de shell e do Claude Code); apagar texto colado longo exige segurar Backspace.
+- **Linha de saída ainda mostra o UUID inteiro** da sessão.
+
+### Fora da tela
+
+`bun run check` falha agora, por arquivos de outro trabalho em andamento em `src/models` (prompt cache): lint (6 erros de formato/imports e `noVoidTypeReturn` em `model-manager.ts:407`), typecheck (`tests/models/managed-provider.test.ts:22` sem `setConversation` e `prepareSlot`) e 2 testes de `managed-provider` falhando; 552 passam. Nada disso é da tela do chat.
+
+## Correções depois da terceira avaliação
+
+- S1: o `FrameWriter` fecha antes de a tela normal voltar (`onRestore` roda antes de `?1049l`), então quadro atrasado do Ink depois de sinal ou erro não cai na tela normal. Ctrl+C duplo na abertura não manda mais SIGINT: espera a abertura terminar, desliga o harness e desmonta, como o `/exit`. `tests/cli/exit-paths.test.tsx` confere com o `vt-screen` que nada é desenhado depois de `?1049l` no `/exit`, Ctrl+C duplo (aberta e abrindo), erro na abertura, sinal e erro solto; o teste do sinal falha sem o fechamento. No pty com `seq 26` antes: as 26 linhas do shell ficam intactas em SIGTERM, SIGHUP, Ctrl+C duplo (aberta e abrindo) e `/exit`.
+- Enter durante a abertura põe a mensagem na fila ("na fila"), que sai quando a tela abre.
+- Avisos do índice e dos embeddings em funcionamento (`onWarning` do contexto) são `transient`: vão para o rodapé, encurtados até o ":".
+- A dica da leitura vale sempre que a leitura passa de 3 s: "Lendo o pedido · N% (leitura completa; depois fica rápido)".
+- Rodapé: o estado do modelo tem prioridade; a dica ou o aviso da direita encolhe.
+- Ctrl+U apaga do cursor até o início da linha.
+- Saída: "Conversa salva. Para continuar: abra o sime nesta pasta e use /resume 1." (o /resume aceita só a posição; a 1 é a mais recente).

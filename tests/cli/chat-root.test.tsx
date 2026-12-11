@@ -5,21 +5,18 @@ import { createFakeHarness } from "./fake-harness.ts";
 
 const settle = () => Bun.sleep(50);
 
-test("a tela abre antes do modelo; o que se digita espera e Enter só vale depois", async () => {
+test("a tela abre antes do modelo; o que se digita continua na entrada", async () => {
   const harness = createFakeHarness();
   let ready: (boot: ChatBoot) => void = () => {};
   const start = () =>
     new Promise<ChatBoot>((resolve) => {
       ready = resolve;
     });
-  const app = render(<ChatRoot start={start} onAbort={() => {}} />);
+  const app = render(<ChatRoot start={start} />);
   await settle();
   expect(app.lastFrame()).toContain("Iniciando o modelo e o índice");
   app.stdin.write("oi");
   await settle();
-  app.stdin.write("\r");
-  await settle();
-  expect(harness.calls).toEqual([]);
   ready({
     harness,
     initialEvents: [{ type: "model.loaded", modelId: "modelo-x", contextTokens: 1 }],
@@ -33,17 +30,41 @@ test("a tela abre antes do modelo; o que se digita espera e Enter só vale depoi
   app.unmount();
 });
 
-test("Ctrl+C duas vezes enquanto abre encerra", async () => {
-  let aborted = 0;
-  const app = render(
-    <ChatRoot start={() => new Promise<ChatBoot>(() => {})} onAbort={() => (aborted += 1)} />,
-  );
+test("Ctrl+C duas vezes enquanto abre espera a abertura, desliga o harness e sai", async () => {
+  const harness = createFakeHarness();
+  let ready: (boot: ChatBoot) => void = () => {};
+  const start = () =>
+    new Promise<ChatBoot>((resolve) => {
+      ready = resolve;
+    });
+  const app = render(<ChatRoot start={start} />);
   await settle();
   app.stdin.write("\x03");
   await settle();
   expect(app.lastFrame()).toContain("Ctrl+C de novo para sair");
   app.stdin.write("\x03");
   await settle();
-  expect(aborted).toBe(1);
+  expect(app.lastFrame()).toContain("Encerrando");
+  ready({ harness, initialEvents: [] });
+  await settle();
+  expect(harness.calls).toEqual(["shutdown"]);
+  app.unmount();
+});
+
+test("Enter durante a abertura põe na fila e a mensagem sai quando abre", async () => {
+  const harness = createFakeHarness();
+  let ready: (boot: ChatBoot) => void = () => {};
+  const start = () =>
+    new Promise<ChatBoot>((resolve) => {
+      ready = resolve;
+    });
+  const app = render(<ChatRoot start={start} />);
+  await settle();
+  app.stdin.write("primeira\r");
+  await settle();
+  expect(app.lastFrame()).toContain("primeira  na fila");
+  ready({ harness, initialEvents: [] });
+  await settle();
+  expect(harness.calls).toEqual(["send:primeira"]);
   app.unmount();
 });
