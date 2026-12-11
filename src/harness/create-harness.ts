@@ -46,6 +46,11 @@ export type ModelLifecycle = Readonly<{
   /** Devolve a vez enquanto espera algo humano; a função devolvida volta ao fim da fila. */
   pauseTurn: () => (signal?: AbortSignal) => Promise<void>;
   notifyActivity: () => void;
+  /**
+   * O turno local começou (antes da busca de contexto): segura o repouso do modelo e pausa a
+   * indexação até a função devolvida rodar (ADR 0008).
+   */
+  holdTurn?: () => () => void;
   /** Conversa ativa e o prefixo fixo do pedido local, para o cache do prompt (ADR 0009). */
   setConversation?: (id: string, prefix: () => PromptPrefix | null) => void;
 }>;
@@ -158,6 +163,8 @@ export function createHarness(options: HarnessOptions): Harness {
   async function execute(controller: AbortController): Promise<void> {
     const toolContext = { ...toolContextBase(), signal: controller.signal };
     let leaveQueue: () => void = () => {};
+    const releaseTurn =
+      choice === "local" ? (options.modelLifecycle?.holdTurn?.() ?? (() => {})) : () => {};
     try {
       if (options.context)
         bus.emit({
@@ -191,6 +198,7 @@ export function createHarness(options: HarnessOptions): Harness {
         });
     } finally {
       leaveQueue();
+      releaseTurn();
       bus.emit({ type: "turn.activity", phase: "idle", message: "Pronto" });
     }
   }

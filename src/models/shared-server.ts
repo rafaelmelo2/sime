@@ -70,6 +70,8 @@ export type SharedServer = Readonly<{
   observe: () => void;
 }>;
 
+/** Motivo gravado quando a última tela sai (pela própria tela ou pelo processo de saída). */
+export const LAST_SCREEN_REASON = "a última tela do sime foi fechada";
 const LOCK_WAIT_MS = 180_000;
 const SWITCH_WAIT_MS = 120_000;
 const POLL_MS = 250;

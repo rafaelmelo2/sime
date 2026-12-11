@@ -182,6 +182,23 @@ test("relógio de ociosidade: digitar adia, turno em andamento segura, depois de
   );
 });
 
+test("turno buscando contexto (ainda sem ticket) segura o repouso em todas as telas", async () => {
+  const world = createRunWorld();
+  const a = screen(world, 1001, { idleUnloadMs: 30_000 });
+  const b = screen(world, 1002, { idleUnloadMs: 30_000 });
+  await a.manager.acquire("primary");
+  const release = a.manager.holdTurn();
+  // A busca de contexto passa de 30 s (indexação disputando o embedding).
+  world.clock.now += 60_000;
+  await b.manager.tick();
+  await a.manager.tick();
+  expect(world.runningServers()).toBe(1);
+  release();
+  world.clock.now += 31_000;
+  await b.manager.tick();
+  expect(world.runningServers()).toBe(0);
+});
+
 test("fila justa entre telas: a segunda espera e vê a posição", async () => {
   const world = createRunWorld();
   const a = screen(world, 1001);

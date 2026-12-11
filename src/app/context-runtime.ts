@@ -21,7 +21,12 @@ export type ContextRuntime = Readonly<{
   memory: MemoryStore;
   /** Aviso de inicialização (ex.: busca vetorial indisponível); vazio quando tudo subiu. */
   warnings: readonly string[];
+  /** Fecha índice e memória e desliga o embedding se esta for a última tela. */
   stop: () => Promise<void>;
+  /** Fecha índice e memória sem desligar o embedding (a saída do chat entrega isso a outro processo). */
+  close: () => Promise<void>;
+  /** Desliga o embedding se esta for a última tela. */
+  releaseEmbeddings: () => Promise<void>;
 }>;
 
 export type ContextRuntimeRequest = Readonly<{
@@ -96,17 +101,29 @@ export async function startContextRuntime(request: ContextRuntimeRequest): Promi
     ...(request.onWarning ? { onWarning: request.onWarning } : {}),
   });
   const memory = openMemoryStore(request.paths.memoryDb);
+  const close = async () => {
+    embeddings?.detach();
+    try {
+      await engine.close();
+    } finally {
+      memory.close();
+    }
+  };
+  const releaseEmbeddings = async () => {
+    await embeddings?.stop();
+  };
   return {
     engine,
     memory,
     warnings,
+    close,
+    releaseEmbeddings,
     stop: async () => {
       // O servidor de embedding é desligado mesmo se fechar o índice falhar no meio.
       try {
-        await engine.close();
-        memory.close();
+        await close();
       } finally {
-        await embeddings?.stop();
+        await releaseEmbeddings();
       }
     },
   };

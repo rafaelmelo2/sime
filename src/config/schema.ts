@@ -21,12 +21,16 @@ export const DEFAULT_IDLE_UNLOAD_SECONDS = 30;
 /** Pedidos atendidos ao mesmo tempo pelo servidor de chat; nunca sobe sozinho (ADR 0008). */
 export const DEFAULT_PARALLEL_SLOTS = 1;
 export const MAX_PARALLEL_SLOTS = 4;
+/** Teto da pasta do cache do prompt em GiB (ADR 0009); os arquivos usados há mais tempo saem. */
+export const DEFAULT_PROMPT_CACHE_MAX_GIB = 3;
 
-/** Campos que só valem para o modelo principal: ociosidade e paralelismo. */
+/** Campos que só valem para o modelo principal: ociosidade, paralelismo e cache do prompt. */
 export const PrimaryModelConfigSchema = LocalModelConfigSchema.extend({
   /** 0 desliga o descarregamento por ociosidade. */
   idleUnloadSeconds: z.number().int().min(0).default(DEFAULT_IDLE_UNLOAD_SECONDS),
   parallelSlots: z.number().int().min(1).max(MAX_PARALLEL_SLOTS).default(DEFAULT_PARALLEL_SLOTS),
+  /** Ausente = `DEFAULT_PROMPT_CACHE_MAX_GIB`. */
+  promptCacheMaxGiB: z.number().positive().optional(),
 });
 export type PrimaryModelConfig = z.infer<typeof PrimaryModelConfigSchema>;
 

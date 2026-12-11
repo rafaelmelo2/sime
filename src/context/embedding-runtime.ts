@@ -2,6 +2,7 @@ import type { EmbeddingDevice } from "../config/schema.ts";
 import { SAFETY_MARGIN_MIB } from "../models/gpu-layers.ts";
 import type { InstanceLease } from "../models/instance-lease.ts";
 import {
+  cpuEmbeddingThreads,
   defaultCpuThreads,
   type LlamaServer,
   type LlamaServerOptions,
@@ -9,7 +10,11 @@ import {
   startLlamaServer,
 } from "../models/llama-server.ts";
 import type { RunRegistry, ServerSpec } from "../models/run-registry.ts";
-import { createSharedServer, type RunningServer } from "../models/shared-server.ts";
+import {
+  createSharedServer,
+  LAST_SCREEN_REASON,
+  type RunningServer,
+} from "../models/shared-server.ts";
 import { readFreeVramMiB } from "../models/vram-probe.ts";
 import { createLlamaEmbedder, EMBED_BATCH_SIZE } from "./embedder.ts";
 import type { Embedder } from "./types.ts";
@@ -30,6 +35,9 @@ const YIELD_TO_CHAT_MS = 60_000;
 const YIELD_POLL_MS = 100;
 /** Quanto o chat espera o lote em andamento antes de subir com menos camadas na GPU. */
 const EVICT_WAIT_MS = 30_000;
+/** De quanto em quanto tempo a indexação pausada confere se o turno do chat acabou. */
+const CHAT_TURN_POLL_MS = 500;
+const PAUSED_FOR_CHAT_MESSAGE = "Indexação pausada enquanto o modelo de chat trabalha.";
 
 export type EmbeddingPlacement = "gpu" | "cpu";
 
@@ -70,12 +78,15 @@ export type EmbeddingRuntimeOptions = Readonly<{
   readFreeVram?: () => Promise<number | null>;
   now?: () => number;
   checkIntervalMs?: number;
+  chatTurnPollMs?: number;
 }>;
 
 export type EmbeddingRuntime = Readonly<{
   embedder: Embedder;
   /** Saída desta tela: desliga o servidor se nenhuma outra tela do sime estiver aberta. */
   stop: () => Promise<void>;
+  /** Saída desta tela sem desligar nada: o servidor fica para quem solta os servidores depois. */
+  detach: () => void;
   tick: () => Promise<void>;
 }>;
 
@@ -133,7 +144,8 @@ export function createSharedEmbeddingRuntime(options: EmbeddingRuntimeOptions): 
         contextTokens: EMBEDDING_CONTEXT_TOKENS,
         gpuLayers: spec.gpuLayers,
         role: "embedding",
-        threads: options.threads ?? defaultCpuThreads(),
+        // Na CPU, 1/4 dos núcleos: a indexação nunca pesa a máquina inteira.
+        threads: options.threads ?? (onCpu ? cpuEmbeddingThreads() : defaultCpuThreads()),
         detached: true,
         onSpawn: (pid) => onSpawn(registry.processes.identify(pid)),
         // Na CPU a GPU fica escondida: 0 MiB de VRAM para o chat.
@@ -202,13 +214,52 @@ export function createSharedEmbeddingRuntime(options: EmbeddingRuntimeOptions): 
     }
   }
 
+  const chatTurnRunning = () => registry.liveLeases().some((entry) => entry.chatTurnBusy);
+  const chatTurnPollMs = options.chatTurnPollMs ?? CHAT_TURN_POLL_MS;
+
+  /** Turno do chat em andamento em qualquer tela (desde a busca de contexto): espera ele acabar. */
+  async function pauseForChatTurns(signal?: AbortSignal): Promise<void> {
+    let announced = false;
+    while (!signal?.aborted && chatTurnRunning()) {
+      if (!announced) options.onStatus?.(PAUSED_FOR_CHAT_MESSAGE);
+      announced = true;
+      await Bun.sleep(chatTurnPollMs);
+    }
+  }
+
+  /**
+   * Um lote de indexação que cede ao chat: se um turno começa no meio, o pedido é cancelado (o
+   * servidor larga os trechos que faltam) e o mesmo lote é refeito depois do turno. Sem isso, a
+   * consulta do turno esperava o lote inteiro na fila do servidor (~1 min na CPU).
+   */
+  async function embedBatchYielding(
+    batch: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<Float32Array[]> {
+    for (;;) {
+      await pauseForChatTurns(signal);
+      const yielded = new AbortController();
+      const batchSignal = signal ? AbortSignal.any([signal, yielded.signal]) : yielded.signal;
+      const watch = setInterval(() => {
+        if (chatTurnRunning()) yielded.abort();
+      }, chatTurnPollMs);
+      try {
+        return await withServer((inner) => inner.embedDocuments(batch, batchSignal), batchSignal);
+      } catch (error) {
+        if (signal?.aborted || !yielded.signal.aborted) throw error;
+      } finally {
+        clearInterval(watch);
+      }
+    }
+  }
+
   const embedder: Embedder = {
     dimensions,
     embedDocuments: async (texts, signal) => {
       const vectors: Float32Array[] = [];
       for (let start = 0; start < texts.length; start += EMBED_BATCH_SIZE) {
         const batch = texts.slice(start, start + EMBED_BATCH_SIZE);
-        vectors.push(...(await withServer((inner) => inner.embedDocuments(batch, signal), signal)));
+        vectors.push(...(await embedBatchYielding(batch, signal)));
       }
       return vectors;
     },
@@ -235,8 +286,9 @@ export function createSharedEmbeddingRuntime(options: EmbeddingRuntimeOptions): 
     tick,
     stop: async () => {
       clearInterval(timer);
-      await shared.releaseIfLast("a última tela do sime foi fechada");
+      await shared.releaseIfLast(LAST_SCREEN_REASON);
     },
+    detach: () => clearInterval(timer),
   };
 }
 

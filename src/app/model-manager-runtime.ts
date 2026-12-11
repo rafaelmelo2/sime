@@ -1,7 +1,11 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { SimePaths } from "../config/paths.ts";
-import type { LocalModelConfig, SimeConfig } from "../config/schema.ts";
+import {
+  DEFAULT_PROMPT_CACHE_MAX_GIB,
+  type LocalModelConfig,
+  type SimeConfig,
+} from "../config/schema.ts";
 import { createEmbeddingGpuEvictor } from "../context/embedding-runtime.ts";
 import { createManagedProvider } from "../models/managed-provider.ts";
 import {
@@ -15,8 +19,15 @@ import { findCatalogModel, requiredMiBFor } from "../setup/catalog.ts";
 import type { RunInstance } from "./run-instance.ts";
 
 const MS_PER_SECOND = 1000;
+const BYTES_PER_GIB = 1024 ** 3;
 /** Quem está no slot do servidor de chat compartilhado (ADR 0009). */
-const CHAT_SLOT_STATE_FILE = "chat-slot.json";
+export const CHAT_SLOT_STATE_FILE = "chat-slot.json";
+
+/** Teto em bytes da pasta do cache do prompt, pela config (ADR 0009). */
+export function promptCacheMaxBytes(config: SimeConfig | undefined): number {
+  const gib = config?.localModel.promptCacheMaxGiB ?? DEFAULT_PROMPT_CACHE_MAX_GIB;
+  return Math.round(gib * BYTES_PER_GIB);
+}
 
 function toSlotModel(config: LocalModelConfig): SlotModel {
   const catalog = findCatalogModel(config.id);
@@ -78,6 +89,7 @@ export async function createConfiguredModelManager(
       dir: paths.promptCache,
       stateFile: join(paths.run, CHAT_SLOT_STATE_FILE),
       runtimeBuild: `${config.runtime.build}-${config.runtime.variant}`,
+      maxBytes: promptCacheMaxBytes(config),
     },
     modelsDir: paths.models,
     logsDir: paths.logs,

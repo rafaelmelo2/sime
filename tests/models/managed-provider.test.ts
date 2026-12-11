@@ -35,9 +35,11 @@ function fakeManager(acquired: string[], turns: { count: number }): ModelManager
       };
     },
     pauseTurn: () => async () => {},
+    holdTurn: () => () => {},
     notifyActivity: () => {},
     tick: async () => {},
     release: async () => {},
+    detach: () => {},
     setConversation: () => {},
     prepareSlot: async () => {},
   };

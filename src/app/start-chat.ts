@@ -9,10 +9,11 @@ import { startMcpRuntime } from "../mcp/mcp-runtime.ts";
 import type { ModelManager } from "../models/model-manager.ts";
 import { createSqliteSessionStore } from "../sessions/sqlite-store.ts";
 import { assembleHarness } from "./assemble-harness.ts";
-import { startContextRuntime } from "./context-runtime.ts";
+import { type ContextRuntime, startContextRuntime } from "./context-runtime.ts";
 import { createShutdown, exitOnSignals } from "./exit-signals.ts";
 import { createConfiguredModelManager, createManagedProviders } from "./model-manager-runtime.ts";
 import { openRunInstance, type RunInstance } from "./run-instance.ts";
+import { handOffServerRelease } from "./server-release.ts";
 
 export type ChatRequest = Readonly<{
   paths: SimePaths;
@@ -29,7 +30,8 @@ function shouldAutoIndex(workspace: string): boolean {
 
 /**
  * Abre o chat: sobe o runtime local e o contexto, monta o harness e entrega o terminal ao Ink.
- * Ao sair, o servidor de chat compartilhado só é desligado se esta for a última tela (ADR 0008).
+ * Ao sair, os servidores compartilhados só são desligados se esta for a última tela (ADR 0008),
+ * por um processo solto do terminal: a tela sai sem esperar o slot salvar e os servidores caírem.
  */
 export async function startChat(request: ChatRequest): Promise<void> {
   // Antes de o harness existir, os eventos do Model Manager ficam guardados: o último estado
@@ -39,15 +41,18 @@ export async function startChat(request: ChatRequest): Promise<void> {
   const instance = openRunInstance(request.paths);
   const cleanups: Array<() => Promise<void> | void> = [];
   let manager: ModelManager | null = null;
+  const contextRef: { current: ContextRuntime | null } = { current: null };
   // A lease sai primeiro: assim duas telas fechando juntas não esperam uma pela outra.
   const stopAll = createShutdown({
     closeInstance: () => instance.close(),
+    handOffServers: () => handOffServerRelease(request.paths, instance.registry),
     silenceEvents: () => {
       emit = () => {};
     },
+    detach: () => manager?.detach(),
     cleanups,
     releaseModels: async () => {
-      await manager?.release();
+      await Promise.all([manager?.release(), contextRef.current?.releaseEmbeddings()]);
     },
   });
   exitOnSignals(stopAll);
@@ -61,7 +66,7 @@ export async function startChat(request: ChatRequest): Promise<void> {
         (event) => emit(event),
       );
       manager = created;
-      const harness = await runChat(request, created, instance, cleanups, (next) => {
+      const harness = await runChat(request, created, instance, cleanups, contextRef, (next) => {
         emit = next;
       });
       return { harness, initialEvents: early.snapshot() };
@@ -87,6 +92,7 @@ async function runChat(
   manager: ModelManager,
   instance: RunInstance,
   cleanups: Array<() => Promise<void> | void>,
+  contextRef: { current: ContextRuntime | null },
   setEmit: (emit: (event: SimeEvent) => void) => void,
 ): Promise<Harness> {
   let emit: (event: SimeEvent) => void = () => {};
@@ -110,8 +116,9 @@ async function runChat(
       onWarning: (message) => mcpWarnings.push(message),
     }),
   ]);
+  contextRef.current = context;
   cleanups.push(
-    () => context.stop(),
+    () => context.close(),
     () => mcp.stop(),
   );
   const sessionStore = createSqliteSessionStore(request.paths.sessionsDb);
@@ -124,6 +131,7 @@ async function runChat(
     mcp,
     modelLifecycle: {
       beginTurn: manager.beginTurn,
+      holdTurn: manager.holdTurn,
       pauseTurn: manager.pauseTurn,
       notifyActivity: manager.notifyActivity,
       setConversation: manager.setConversation,

@@ -4,10 +4,12 @@ import {
   cacheFileExists,
   cacheIdentityHash,
   conversationFileName,
+  DEFAULT_PROMPT_CACHE_MAX_BYTES,
   ensureCacheDir,
   KEPT_CONVERSATIONS,
   KEPT_PREFIXES,
   prefixFileName,
+  pruneCacheBytes,
   pruneCacheFiles,
   readSlotState,
   removeCacheFile,
@@ -33,6 +35,8 @@ export type SlotCacheOptions = Readonly<{
   client?: SlotClient;
   keepConversations?: number;
   keepPrefixes?: number;
+  /** Teto em bytes da pasta inteira. */
+  maxBytes?: number;
 }>;
 
 /**
@@ -69,6 +73,7 @@ export function createSlotCache(options: SlotCacheOptions): SlotCache {
   const { dir, stateFile, now } = options;
   const keepConversations = options.keepConversations ?? KEPT_CONVERSATIONS;
   const keepPrefixes = options.keepPrefixes ?? KEPT_PREFIXES;
+  const maxBytes = options.maxBytes ?? DEFAULT_PROMPT_CACHE_MAX_BYTES;
   let conversation: Conversation | null = null;
   /** Prefixos já tentados nesta tela: uma falha de aquecimento não vira laço. */
   const warmAttempted = new Set<string>();
@@ -112,6 +117,7 @@ export function createSlotCache(options: SlotCacheOptions): SlotCache {
       touchCacheFile(dir, name, now());
       const [kind, keep] = keepFor(name);
       pruneCacheFiles(dir, kind, keep);
+      pruneCacheBytes(dir, maxBytes, name);
     } catch {
       // Sem salvamento, a próxima vez relê o prompt: mais lento, nunca errado.
     }

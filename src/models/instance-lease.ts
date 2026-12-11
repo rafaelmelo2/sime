@@ -12,6 +12,8 @@ export type InstanceLease = Readonly<{
   pid: number;
   /** Marca um lote de embedding em andamento; a função devolvida desmarca. */
   holdEmbedding: () => () => void;
+  /** Marca um turno do chat em andamento (desde a busca de contexto); a função devolvida desmarca. */
+  holdChatTurn: () => () => void;
   /** Atividade do chat ou da pessoa digitando: zera o relógio de ociosidade. */
   touchChat: () => void;
   touchEmbedding: () => void;
@@ -28,10 +30,12 @@ export function createInstanceLease(registry: RunRegistry, now: () => number): I
     pid: self.pid,
     startTicks: self.startTicks,
     embeddingBusy: false,
+    chatTurnBusy: false,
     chatActivityAt: startedAt,
     embeddingActivityAt: startedAt,
   };
   let embeddingHolds = 0;
+  let chatTurnHolds = 0;
   let closed = false;
   let dirty = false;
   let lastWriteAt = 0;
@@ -64,6 +68,17 @@ export function createInstanceLease(registry: RunRegistry, now: () => number): I
         released = true;
         embeddingHolds--;
         if (embeddingHolds === 0) update({ embeddingBusy: false, embeddingActivityAt: now() });
+      };
+    },
+    holdChatTurn: () => {
+      chatTurnHolds++;
+      if (chatTurnHolds === 1) update({ chatTurnBusy: true, chatActivityAt: now() });
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        chatTurnHolds--;
+        if (chatTurnHolds === 0) update({ chatTurnBusy: false, chatActivityAt: now() });
       };
     },
     touchChat: () => update({ chatActivityAt: now() }, true),

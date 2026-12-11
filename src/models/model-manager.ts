@@ -1,31 +1,45 @@
 import { join } from "node:path";
-import type { SimeEvent } from "../events/types.ts";
-import type { PromptPrefix } from "../providers/types.ts";
 import { ALL_GPU_LAYERS, planGpuLayers, SAFETY_MARGIN_MIB } from "./gpu-layers.ts";
-import type { InstanceLease } from "./instance-lease.ts";
 import {
+  CHAT_CTX_CHECKPOINTS,
   CHAT_KV_CACHE_TYPE,
   defaultCpuThreads,
-  type LlamaServer,
-  type LlamaServerOptions,
   modelIdFromPath,
   startLlamaServer,
 } from "./llama-server.ts";
+import type {
+  AcquiredModel,
+  ModelEvent,
+  ModelManager,
+  ModelManagerOptions,
+  ModelSlot,
+  SlotModel,
+} from "./model-manager-types.ts";
 import { parallelRefusal, requiredMiBWithSlots } from "./parallel-slots.ts";
 import type { ProcessIdentity } from "./process-identity.ts";
 import { type CacheIdentity, ensureCacheDir } from "./prompt-cache-files.ts";
 import { readAvailableRamMiB } from "./ram-probe.ts";
-import type { RunningRecord, RunRegistry, ServerSpec } from "./run-registry.ts";
+import type { RunningRecord, ServerSpec } from "./run-registry.ts";
 import {
   createSharedServer,
+  LAST_SCREEN_REASON,
   type LifecycleEvent,
   type SharedServer,
   type StartedServer,
 } from "./shared-server.ts";
 import { createSlotCache, type SlotCache } from "./slot-cache.ts";
-import type { SlotClient } from "./slot-client.ts";
 import { createTurnQueue } from "./turn-queue.ts";
 import { readFreeVramMiB } from "./vram-probe.ts";
+
+export type {
+  AcquiredModel,
+  ModelEvent,
+  ModelManager,
+  ModelManagerOptions,
+  ModelSlot,
+  PromptCacheOptions,
+  SlotModel,
+} from "./model-manager-types.ts";
 
 /** Folga sobre o KV estimado: buffers de computação e o crescimento do processo. */
 const RAM_KV_MARGIN = 1.2;
@@ -39,94 +53,6 @@ const LOAD_REASON_BY_SLOT = {
   strong: "modelo forte pedido",
   long: "conversa maior que a janela normal",
 } as const;
-
-export type ModelSlot = "primary" | "strong" | "long";
-
-export type SlotModel = Readonly<{
-  file: string;
-  contextTokens: number;
-  /** -1 = automático (o plano decide pela VRAM livre); outro valor é respeitado. */
-  gpuLayers: number;
-  /** VRAM medida com o modelo inteiro na GPU no contexto configurado. */
-  requiredMiB: number;
-  totalLayers: number;
-  /** false mantém o KV na RAM (`--no-kv-offload`); ausente = KV na GPU. */
-  kvOffload?: boolean;
-  /** MiB de KV por mil tokens: confere a RAM do modo longo e a memória do paralelismo. */
-  kvMiBPerKiloToken?: number;
-  /** sha256 do arquivo (catálogo): entra na identidade do cache do prompt (ADR 0009). */
-  sha256?: string;
-}>;
-
-/** Cache do prompt no disco (ADR 0009); ausente = desligado. */
-export type PromptCacheOptions = Readonly<{
-  dir: string;
-  /** Quem está no slot do servidor compartilhado. */
-  stateFile: string;
-  /** Build e variante do runtime: o formato do estado salvo muda entre builds. */
-  runtimeBuild: string;
-  client?: SlotClient;
-}>;
-
-export type ModelEvent = Extract<
-  SimeEvent,
-  { type: "model.loading" | "model.loaded" | "model.unloaded" | "status" | "turn.activity" }
->;
-
-export type AcquiredModel = Readonly<{ baseUrl: string; modelId: string }>;
-
-export type ModelManagerOptions = Readonly<{
-  binaryPath: string;
-  modelsDir: string;
-  logsDir: string;
-  models: Readonly<{ primary: SlotModel; strong?: SlotModel; long?: SlotModel }>;
-  /** Estado compartilhado entre as telas do sime (ADR 0008). */
-  registry: RunRegistry;
-  lease: InstanceLease;
-  onEvent?: (event: ModelEvent) => void;
-  /** 0 desliga o descarregamento por ociosidade. */
-  idleUnloadMs?: number;
-  /** Pedidos ao mesmo tempo no modo normal; validado pela memória a cada carga. */
-  parallelSlots?: number;
-  promptCache?: PromptCacheOptions;
-  /** Desliga o que disputa a VRAM com o chat (embeddings na GPU) antes de ele subir. */
-  makeRoomForChat?: () => Promise<void>;
-  /** Injetáveis para teste. */
-  startServer?: (options: LlamaServerOptions) => Promise<LlamaServer>;
-  readFreeVram?: () => Promise<number | null>;
-  readAvailableRam?: () => Promise<number | null>;
-  now?: () => number;
-  /** Intervalo do relógio de ociosidade e da observação; 0 = só pelo `tick()`. */
-  checkIntervalMs?: number;
-  switchWaitMs?: number;
-  pollMs?: number;
-  threads?: number;
-}>;
-
-export type ModelManager = Readonly<{
-  /** Garante o slot carregado (espera carga em andamento) e devolve o endereço atual. */
-  acquire: (slot: ModelSlot, reason?: string) => Promise<AcquiredModel>;
-  /** Id que o slot terá quando carregado, sem subir nada. */
-  modelIdOf: (slot: ModelSlot) => string;
-  contextTokensOf: (slot: ModelSlot) => number;
-  hasSlot: (slot: ModelSlot) => boolean;
-  /** Motivo pelo qual o slot não sobe agora (hoje: RAM livre curta para o KV longo); null = pode subir. */
-  unavailableReason: (slot: ModelSlot) => Promise<string | null>;
-  /** Entra na fila justa entre as telas e espera a vez; a função devolvida libera o turno. */
-  beginTurn: (signal?: AbortSignal) => Promise<() => void>;
-  /** Devolve a vez durante uma espera longa (aprovação); a função devolvida volta ao fim da fila. */
-  pauseTurn: () => (signal?: AbortSignal) => Promise<void>;
-  /** A pessoa digitou: zera o relógio de ociosidade e sobe o modelo em segundo plano se estiver desligado. */
-  notifyActivity: () => void;
-  /** Uma volta do relógio: observa mudanças de outras telas e desliga por ociosidade. */
-  tick: () => Promise<void>;
-  /** Saída desta tela: desliga o servidor se nenhuma outra tela do sime estiver aberta. */
-  release: () => Promise<void>;
-  /** Conversa ativa desta tela e o prefixo fixo do pedido dela (ADR 0009). */
-  setConversation: (id: string, prefix: () => PromptPrefix | null) => void;
-  /** Antes de cada pedido, com a vez na fila: restaura a conversa desta tela no slot. */
-  prepareSlot: (signal?: AbortSignal) => Promise<void>;
-}>;
 
 function toModelEvent(event: LifecycleEvent): ModelEvent {
   if (event.type === "status") return { type: "status", message: event.message };
@@ -191,6 +117,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
       modelFile: model.file,
       ...(model.sha256 === undefined ? {} : { modelSha256: model.sha256 }),
       runtimeBuild,
+      ctxCheckpoints: CHAT_CTX_CHECKPOINTS,
       contextTokens: spec.contextTokens,
       kvType: CHAT_KV_CACHE_TYPE,
       kvOffload: true,
@@ -206,6 +133,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
         stateFile: promptCache.stateFile,
         identityOf: (spec) => cacheIdentityOf(spec, promptCache.runtimeBuild),
         now,
+        ...(promptCache.maxBytes === undefined ? {} : { maxBytes: promptCache.maxBytes }),
         onActivity: (message) => emit({ type: "turn.activity", phase: "waiting-model", message }),
         ...(promptCache.client ? { client: promptCache.client } : {}),
       })
@@ -312,6 +240,7 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
       role: "chat",
       parallelSlots: slots,
       threads: options.threads ?? defaultCpuThreads(),
+      ctxCheckpoints: CHAT_CTX_CHECKPOINTS,
       ...slotSaveArgs(),
       detached: true,
       onSpawn: (pid) => onSpawn(registry.processes.identify(pid)),
@@ -329,7 +258,11 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
     registry,
     now,
     start: startChat,
-    isBusy: (includeSelf) => (includeSelf ? turns.anyTicket() : turns.othersActive() > 0),
+    // O repouso também espera turno de qualquer tela que ainda busca contexto (sem ticket).
+    isBusy: (includeSelf) =>
+      includeSelf
+        ? turns.anyTicket() || registry.liveLeases().some((entry) => entry.chatTurnBusy)
+        : turns.othersActive() > 0,
     lastActivityAt,
     idleMs: options.idleUnloadMs ?? DEFAULT_IDLE_UNLOAD_MS,
     onEvent: (event) => emit(toModelEvent(event)),
@@ -480,12 +413,27 @@ export function createModelManager(options: ModelManagerOptions): ModelManager {
     notifyActivity,
     tick,
     pauseTurn: () => turns.pause(),
+    holdTurn: () => {
+      activeTurns++;
+      const release = lease.holdChatTurn();
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        activeTurns--;
+        release();
+      };
+    },
     release: async () => {
       clearInterval(timer);
       lifetime.abort();
       // Sem esperar a fila desta tela: uma carga em andamento desiste pelo `lifetime` e solta a
       // trava, que serializa esta saída com ela.
-      await shared.releaseIfLast("a última tela do sime foi fechada");
+      await shared.releaseIfLast(LAST_SCREEN_REASON);
+    },
+    detach: () => {
+      clearInterval(timer);
+      lifetime.abort();
     },
   };
 }

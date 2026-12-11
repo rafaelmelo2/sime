@@ -26,8 +26,8 @@ type Typed = { text: string; queued: string[] };
 /**
  * A tela abre na hora, com "Iniciando…" na linha de atividade, enquanto o modelo e o índice
  * sobem. O que se digita fica na entrada; Enter põe a mensagem na fila, que sai quando abrir.
- * Ctrl+C duas vezes sai pelo mesmo caminho do /exit: espera a abertura terminar (para nada
- * ficar ligado sem dono), desliga o harness e desmonta a tela.
+ * Ctrl+C duas vezes sai na hora, sem esperar a abertura: a saída do `startChat` cancela a carga
+ * e entrega os servidores ao processo de saída (ADR 0008), então nada fica ligado sem dono.
  */
 export function ChatRoot({ start, mouse }: RootProps): ReactNode {
   const { exit } = useApp();
@@ -69,6 +69,7 @@ export function ChatRoot({ start, mouse }: RootProps): ReactNode {
       onAbort={() => {
         abortRef.current = true;
         setAborting(true);
+        exit();
       }}
       onTyped={(next) => {
         typed.current = next;

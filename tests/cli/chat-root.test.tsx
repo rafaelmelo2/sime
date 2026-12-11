@@ -30,13 +30,8 @@ test("a tela abre antes do modelo; o que se digita continua na entrada", async (
   app.unmount();
 });
 
-test("Ctrl+C duas vezes enquanto abre espera a abertura, desliga o harness e sai", async () => {
-  const harness = createFakeHarness();
-  let ready: (boot: ChatBoot) => void = () => {};
-  const start = () =>
-    new Promise<ChatBoot>((resolve) => {
-      ready = resolve;
-    });
+test("Ctrl+C duas vezes enquanto abre sai na hora, sem esperar a abertura", async () => {
+  const start = () => new Promise<ChatBoot>(() => {});
   const app = render(<ChatRoot start={start} />);
   await settle();
   app.stdin.write("\x03");
@@ -44,10 +39,10 @@ test("Ctrl+C duas vezes enquanto abre espera a abertura, desliga o harness e sai
   expect(app.lastFrame()).toContain("Ctrl+C de novo para sair");
   app.stdin.write("\x03");
   await settle();
-  expect(app.lastFrame()).toContain("Encerrando");
-  ready({ harness, initialEvents: [] });
-  await settle();
-  expect(harness.calls).toEqual(["shutdown"]);
+  // A tela já desmontou: nem o relógio do spinner (a cada 250 ms) desenha de novo.
+  const frames = app.frames.length;
+  await Bun.sleep(600);
+  expect(app.frames.length).toBe(frames);
   app.unmount();
 });
 

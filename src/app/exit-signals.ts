@@ -31,10 +31,17 @@ export function exitOnSignals(cleanup: () => Promise<void>): void {
 export type ShutdownSteps = Readonly<{
   /** Solta a lease desta tela (vem antes de tudo, ADR 0008). */
   closeInstance: () => void;
+  /**
+   * Entrega o desligamento dos servidores a um processo solto (logo depois da lease, antes de
+   * qualquer espera: um segundo Ctrl+C ou o terminal fechado não deixam órfão).
+   */
+  handOffServers: () => "spawned" | "not-needed" | "failed";
   /** Para de repassar eventos do núcleo para o harness (sessão, tela). */
   silenceEvents: () => void;
+  /** Para relógios e cancela carga, aquecimento e indexação desta tela, sem esperar. */
+  detach: () => void;
   cleanups: ReadonlyArray<() => Promise<void> | void>;
-  /** Solta o modelo; pode emitir `model.unloaded`. */
+  /** Desliga os servidores aqui mesmo; só quando a entrega falhou. Pode emitir `model.unloaded`. */
   releaseModels: () => Promise<void>;
 }>;
 
@@ -45,8 +52,10 @@ export type ShutdownSteps = Readonly<{
 export function createShutdown(steps: ShutdownSteps): () => Promise<void> {
   return once(async () => {
     steps.closeInstance();
+    const handOff = steps.handOffServers();
     steps.silenceEvents();
+    steps.detach();
     for (const cleanup of steps.cleanups) await cleanup();
-    await steps.releaseModels();
+    if (handOff === "failed") await steps.releaseModels();
   });
 }

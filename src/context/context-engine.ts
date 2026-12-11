@@ -20,6 +20,12 @@ import { watchWorkspace } from "./watcher.ts";
 export const DEFAULT_DIMENSIONS = 1024;
 const DATABASE_NAME_LENGTH = 16;
 const WORKSPACE_ROOT_META_KEY = "workspace_root";
+/**
+ * Quanto o fechamento espera a indexação cancelada parar. Ela para no próximo ponto de
+ * conferência (o pedido de embedding em andamento é abortado); o teto só evita que um passo
+ * sem cancelamento (subida do servidor de embedding) segure a saída.
+ */
+const CLOSE_WAIT_MS = 2000;
 
 export type ContextEngineOptions = Readonly<{
   workspaceRoot: string;
@@ -142,7 +148,7 @@ export async function createContextEngine(options: ContextEngineOptions): Promis
     async close() {
       watcher?.stop();
       closing.abort();
-      await running?.catch(() => undefined);
+      if (running) await Promise.race([running.catch(() => undefined), Bun.sleep(CLOSE_WAIT_MS)]);
       store.close();
     },
   };

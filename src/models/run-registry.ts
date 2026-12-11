@@ -71,6 +71,11 @@ const LeaseSchema = z.object({
   startTicks: z.string().nullable(),
   /** Lote de embedding em andamento nesta instância. */
   embeddingBusy: z.boolean(),
+  /**
+   * Turno do chat local em andamento nesta instância, desde antes da busca de contexto: segura o
+   * repouso do chat e pausa a indexação de todas as telas. Lease de versão antiga = sem turno.
+   */
+  chatTurnBusy: z.boolean().default(false),
   /** Última atividade da pessoa ou do chat (ms): adia o descarregamento por ociosidade. */
   chatActivityAt: z.number(),
   embeddingActivityAt: z.number(),

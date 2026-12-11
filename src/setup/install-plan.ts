@@ -40,7 +40,7 @@ function runtimeSize(variant: RuntimeVariant): string {
 }
 
 /** Medido no 4B a 32k (ADR 0009): ~250 MB por prefixo, 0,3 a 0,75 GB por conversa; teto ~2,2 GB. */
-const PROMPT_CACHE_SIZE = "tipicamente 2 a 4 GB, até ~12 GB";
+const PROMPT_CACHE_SIZE = "no máximo 3 GB, ajustável em localModel.promptCacheMaxGiB";
 
 /**
  * O que o setup vai gravar e onde, antes de baixar qualquer coisa (decisão do dono, ADR 0008).

@@ -73,6 +73,7 @@ test("pasta privada, arquivos 0600 e restos de escrita interrompida apagados", (
     pid: 10,
     startTicks: null,
     embeddingBusy: false,
+    chatTurnBusy: false,
     chatActivityAt: 0,
     embeddingActivityAt: 0,
   });

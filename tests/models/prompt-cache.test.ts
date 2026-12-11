@@ -11,6 +11,7 @@ import {
   cacheIdentityHash,
   conversationFileName,
   prefixFileName,
+  pruneCacheBytes,
   pruneCacheFiles,
 } from "../../src/models/prompt-cache-files.ts";
 import type { SlotClient } from "../../src/models/slot-client.ts";
@@ -30,6 +31,7 @@ const identity: CacheIdentity = {
   modelFile: "small.gguf",
   modelSha256: "abc",
   runtimeBuild: "b13146-cuda-12.8",
+  ctxCheckpoints: 4,
   contextTokens: 32768,
   kvType: "q8_0",
   kvOffload: true,
@@ -45,6 +47,7 @@ describe("nomes e LRU do cache", () => {
       { modelFile: "x.gguf" },
       { modelSha256: "def" },
       { runtimeBuild: "b13147-cuda-12.8" },
+      { ctxCheckpoints: 32 },
       { contextTokens: 16384 },
       { kvType: "f16" },
       { kvOffload: false },
@@ -77,6 +80,27 @@ describe("nomes e LRU do cache", () => {
       "conv-h-6.bin",
       "prefix-h-0.bin",
     ]);
+  });
+
+  test("teto em bytes: apaga os usados há mais tempo, de qualquer tipo, e nunca o recém-salvo", () => {
+    const dir = makeWorkspace();
+    const files = [
+      ["prefix-h-a.bin", 400, 1],
+      ["conv-h-a.bin", 300, 2],
+      ["conv-h-b.bin", 300, 3],
+      ["conv-h-c.bin", 500, 4],
+    ] as const;
+    for (const [name, bytes, at] of files) {
+      writeFileSync(join(dir, name), "x".repeat(bytes));
+      utimesSync(join(dir, name), new Date(at * 1000), new Date(at * 1000));
+    }
+    expect(pruneCacheBytes(dir, 1000, "conv-h-c.bin").sort()).toEqual([
+      "conv-h-a.bin",
+      "prefix-h-a.bin",
+    ]);
+    expect(readdirSync(dir).sort()).toEqual(["conv-h-b.bin", "conv-h-c.bin"]);
+    expect(pruneCacheBytes(dir, 100, "conv-h-c.bin")).toEqual(["conv-h-b.bin"]);
+    expect(readdirSync(dir)).toEqual(["conv-h-c.bin"]);
   });
 });
 

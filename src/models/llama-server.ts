@@ -27,6 +27,8 @@ export type LlamaServerOptions = Readonly<{
   parallelSlots?: number;
   /** Sessão própria (setsid): sobrevive à instância que o criou e ao terminal fechado (ADR 0008). */
   detached?: boolean;
+  /** Máximo de checkpoints do contexto por slot (`--ctx-checkpoints`); ausente = padrão do servidor (32). */
+  ctxCheckpoints?: number;
   /** Pasta onde o servidor salva e restaura o estado do slot (`--slot-save-path`, ADR 0009). */
   slotSavePath?: string;
   /** Chamado assim que o processo existe, antes de ficar pronto. */
@@ -47,6 +49,17 @@ export function defaultCpuThreads(): number {
   return Math.max(1, Math.floor(availableParallelism() / 2));
 }
 
+const MIN_CPU_EMBEDDING_THREADS = 2;
+const CPU_EMBEDDING_SHARE = 4;
+
+/**
+ * Embedding na CPU: no máximo 1/4 dos núcleos lógicos, mínimo 2 (decisão do dono). Medido com
+ * a metade (6 de 12): ~460 a 630% de CPU durante a indexação, pesando a máquina inteira.
+ */
+export function cpuEmbeddingThreads(logicalCores = availableParallelism()): number {
+  return Math.max(MIN_CPU_EMBEDDING_THREADS, Math.floor(logicalCores / CPU_EMBEDDING_SHARE));
+}
+
 async function findFreePort(): Promise<number> {
   const listener = Bun.listen({ hostname: LOOPBACK, port: 0, socket: { data() {} } });
   const port = listener.port;
@@ -62,6 +75,12 @@ async function findFreePort(): Promise<number> {
 const EMBEDDING_ROLE_ARGS = ["--embedding", "-ub", "512", "-b", "512"] as const;
 /** Tipo do KV do chat: entra na identidade do cache salvo do slot (ADR 0009). */
 export const CHAT_KV_CACHE_TYPE = "q8_0";
+/**
+ * Checkpoints do estado do Qwen3.5 por slot (~50 MiB cada no arquivo salvo). O prompt só cresce
+ * no fim (ADR 0009), então poucos bastam: medido com 2, 4 e 8, o turno seguinte e a conversa
+ * restaurada reaproveitam igual; o padrão do servidor (32) levava uma conversa a ~2 GB.
+ */
+export const CHAT_CTX_CHECKPOINTS = 2;
 const CHAT_ROLE_ARGS = [
   "--cache-type-k",
   CHAT_KV_CACHE_TYPE,
@@ -92,6 +111,9 @@ export function buildServerArgs(options: LlamaServerOptions, port: number): stri
     ...(options.kvOffload === false ? ["--no-kv-offload"] : []),
     ...(options.threads === undefined ? [] : ["-t", String(options.threads)]),
     ...(options.slotSavePath === undefined ? [] : ["--slot-save-path", options.slotSavePath]),
+    ...(options.ctxCheckpoints === undefined
+      ? []
+      : ["--ctx-checkpoints", String(options.ctxCheckpoints)]),
     "--no-webui",
     "--host",
     LOOPBACK,

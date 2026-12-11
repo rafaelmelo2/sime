@@ -107,10 +107,10 @@ Ao abrir, o sime indexa o diretório (código, Markdown, PDF e DOCX) em segundo 
 
 ### Modelo em repouso e várias telas
 
-- **Fechar o sime desliga o modelo.** Ctrl+C, `/exit`, `kill` ou fechar o terminal liberam a VRAM, a menos que outra tela do sime ainda esteja aberta.
+- **Fechar o sime desliga o modelo.** Ctrl+C, `/exit`, `kill` ou fechar o terminal liberam a VRAM, a menos que outra tela do sime ainda esteja aberta. O terminal volta na hora: salvar a conversa e desligar os servidores fica com um processo do sime solto do terminal, que termina sozinho em poucos segundos (erros em `~/.sime/logs/release.log`).
 - **Várias telas, um modelo.** Abrir o `sime` em outra pasta usa o servidor de chat já carregado, sem subir outro. Os pedidos das telas entram numa fila por ordem de chegada; a tela que espera mostra a posição ("Na fila, 1 na frente"). O estado fica em `~/.sime/run`.
 - **Repouso.** Sem turno em andamento e sem ninguém digitando por `localModel.idleUnloadSeconds` (padrão 30; 0 desliga), o modelo é descarregado. Ao começar a digitar, ele já volta a carregar em segundo plano.
-- **Conversa salva no disco.** Antes de o modelo entrar em repouso (ou trocar de modo, ou a última tela fechar), o sime salva o que o modelo já leu da conversa em `~/.sime/cache/prompt` e o restaura em décimos de segundo no próximo pedido, em vez de reler tudo (~35 s numa GTX 1660 SUPER). Com duas telas, cada troca salva a conversa de uma e restaura a da outra. As instruções fixas (ferramentas e prompt do sistema do projeto) são lidas uma vez, quando você começa a digitar, e reaproveitadas em toda conversa nova. Ficam as 5 conversas mais recentes e 3 prefixos; o resto é apagado sozinho. Não vale com `sime parallel` acima de 1 nem na janela longa (ADR 0009).
+- **Conversa salva no disco.** Antes de o modelo entrar em repouso (ou trocar de modo, ou a última tela fechar), o sime salva o que o modelo já leu da conversa em `~/.sime/cache/prompt` e o restaura em décimos de segundo no próximo pedido, em vez de reler tudo (~35 s numa GTX 1660 SUPER). Com duas telas, cada troca salva a conversa de uma e restaura a da outra. As instruções fixas (ferramentas e prompt do sistema do projeto) são lidas uma vez, quando você começa a digitar, e reaproveitadas em toda conversa nova. Ficam as 5 conversas mais recentes e 3 prefixos, com teto de 3 GB para a pasta inteira (`localModel.promptCacheMaxGiB` na config); o resto é apagado sozinho, os usados há mais tempo primeiro. Não vale com `sime parallel` acima de 1 nem na janela longa (ADR 0009).
 - **Paralelismo (opcional).** `sime parallel 2` deixa o servidor atender 2 pedidos ao mesmo tempo (até 4). Cada pedido extra reserva a janela inteira de novo (~22 MB por mil tokens no 4B), então o comando só aceita se a VRAM livre (ou a RAM, sem GPU) comporta, e diz quanto precisa e quanto há. O sime nunca aumenta isso sozinho; se na hora de carregar não couber, atende 1 por vez e avisa. `sime parallel 1` volta ao padrão.
 
 ## Web, planilhas e documentos
@@ -192,7 +192,7 @@ Tudo fica em `~/.sime` (ou em `$SIME_HOME`), menos o executável. O `sime setup`
 | Modelo de embeddings | `~/.sime/models` | 640 MB |
 | Navegador (Chromium) | `~/.sime/runtime/chromium` | 291 MB (131 MB baixados) |
 | Pacotes baixados | `~/.sime/cache/downloads` | até o tamanho dos pacotes |
-| Conversas salvas do modelo local (0600) | `~/.sime/cache/prompt` | medido 2,9 GB com 5 conversas e 3 prefixos (~250 MB por prefixo, 0,3 a 0,75 GB por conversa); teto teórico ~12 GB (conversa de 32k com os 32 checkpoints do servidor, ~2,2 GB cada) |
+| Conversas salvas do modelo local (0600) | `~/.sime/cache/prompt` | até 3 GB (teto ajustável em `localModel.promptCacheMaxGiB`): ~250 MB por prefixo e até ~0,7 GB por conversa de 32k |
 | Config e credencial (0600) | `~/.sime/config` | poucos KB |
 | Sessões, índices e memória | `~/.sime/sessions`, `~/.sime/knowledge`, `~/.sime/memory` | crescem com o uso |
 | Logs e estado das telas abertas | `~/.sime/logs`, `~/.sime/run` | pequenos |
@@ -211,7 +211,7 @@ Escolhidos pelo setup conforme a VRAM, baixados do Hugging Face com SHA-256 conf
 
 **Janela longa na RAM, sob demanda.** Se a RAM permite (64k com 8 GB, 128k com 16 GB, 256k com 32 GB, a janela nativa do Qwen3.5), o setup também configura `longContextTokens`. Quando um passo não cabe na janela normal, o sime recarrega o mesmo modelo com o cache de contexto na RAM (`--no-kv-offload`), em cerca de 4 s, e volta ao modo rápido no próximo turno normal (ou descarrega no repouso). Com outra tela no meio de um turno, a troca espera ela terminar. Medido no 4B: geração de 75 a 83 tok/s com o cache na GPU e ~20 tok/s com ele na RAM.
 
-Embeddings da busca: Qwen3-Embedding-0.6B Q8_0 (639 MB). Acima de 4 GB de VRAM roda com todas as camadas na GPU (~1,2 GB; ~10x mais rápido que na CPU numa GTX 1660 Super); com 4 GB ou menos, 100% na CPU. Se na hora o chat precisa subir e não cabe junto, os embeddings passam para a CPU entre um lote e outro, sem perder trabalho.
+Embeddings da busca: Qwen3-Embedding-0.6B Q8_0 (639 MB). Acima de 4 GB de VRAM roda com todas as camadas na GPU (~1,2 GB; ~10x mais rápido que na CPU numa GTX 1660 Super); com 4 GB ou menos, 100% na CPU. Se na hora o chat precisa subir e não cabe junto, os embeddings passam para a CPU entre um lote e outro, sem perder trabalho. Na CPU, o embedding usa no máximo 1/4 dos núcleos lógicos (3 de 12), para a máquina continuar leve. Enquanto o modelo de chat trabalha num turno (desde a busca de contexto), a indexação de qualquer tela pausa e depois segue de onde parou.
 
 ## Desenvolvimento
 

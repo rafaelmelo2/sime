@@ -4,6 +4,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { runIndexCommand } from "./app/index-command.ts";
 import { smokeTestLocalModel } from "./app/local-runtime.ts";
 import { runParallelCommand } from "./app/parallel-command.ts";
+import { RELEASE_COMMAND, runServerRelease } from "./app/server-release.ts";
 import { startChat } from "./app/start-chat.ts";
 import { configureLaunch } from "./cli/launch.ts";
 import { runTerminalSetup } from "./cli/terminal-setup.ts";
@@ -113,6 +114,9 @@ async function chatCommand(paths: SimePaths, resume: ResumeRequest | null = null
   } finally {
     catalog.close();
   }
+  // Sai já: uma abertura interrompida (Ctrl+C duas vezes enquanto o modelo sobe) ainda pode ter
+  // passos em andamento; os servidores ficaram com o processo de saída (ADR 0008).
+  process.exit(0);
 }
 
 async function openChat(paths: SimePaths): Promise<void> {
@@ -145,6 +149,7 @@ async function main(args: readonly string[]): Promise<void> {
   if (command === "parallel") return parallelCommand(paths, args[1]);
   if (command === "--resume") return chatCommand(paths, { id: args[1]?.trim() || null });
   if (command === "terminal-setup") return runTerminalSetup();
+  if (command === RELEASE_COMMAND) return runServerRelease(paths, args.slice(1));
   if (command !== undefined) throw new Error(`Comando desconhecido: "${command}".\n\n${USAGE}`);
   return chatCommand(paths);
 }
