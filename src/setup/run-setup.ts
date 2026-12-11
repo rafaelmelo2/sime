@@ -28,7 +28,13 @@ import { describeInstallPlan } from "./install-plan.ts";
 import { downloadEmbeddingModel, prepareKnowledgeBase } from "./knowledge-steps.ts";
 import { createProgressReporter } from "./progress-reporter.ts";
 import { ensureRuntime } from "./runtime-install.ts";
-import { loadSetupState, type SetupState, type SetupStep, saveSetupState } from "./setup-state.ts";
+import {
+  loadSetupState,
+  SETUP_RULES_VERSION,
+  type SetupState,
+  type SetupStep,
+  saveSetupState,
+} from "./setup-state.ts";
 import { prepareStrongModel } from "./strong-model-step.ts";
 
 export type SetupReporter = (line: string) => void;
@@ -277,6 +283,24 @@ function dropStaleStrongStep(state: SetupState, requestedStrong?: string): Setup
   return { ...state, completed, strongLocalModel: undefined };
 }
 
+/** Passos que dependem das regras de janela e embeddings; os downloads pulam o que já foi verificado. */
+const RULE_DEPENDENT_STEPS: ReadonlySet<SetupStep> = new Set([
+  "model",
+  "download",
+  "embedding",
+  "config",
+]);
+
+/** Setup feito com regras antigas refaz as escolhas de janela e embeddings sem perguntar. */
+function dropOutdatedRuleSteps(state: SetupState, report: (line: string) => void): SetupState {
+  const isOutdated = state.completed.length > 0 && (state.rulesVersion ?? 1) < SETUP_RULES_VERSION;
+  if (!isOutdated) return state;
+  report(
+    "As regras de janela de contexto e embeddings mudaram: recalculando modelo e config (sem baixar de novo o que já foi verificado).",
+  );
+  return { ...state, completed: state.completed.filter((step) => !RULE_DEPENDENT_STEPS.has(step)) };
+}
+
 /** Setup anterior à Fase 2 (embedding) ou à Fase 4 (modelo forte) não gravou isso na config: refaz "config". */
 function dropStaleConfigStep(state: SetupState): SetupState {
   if (state.completed.includes("embedding") && state.completed.includes("strong")) return state;
@@ -289,7 +313,7 @@ async function createContext(request: SetupRequest): Promise<SetupContext> {
   const saved = await loadSetupState(request.paths);
   const state = dropStaleConfigStep(
     dropStaleStrongStep(
-      dropStaleModelSteps(saved, request.options.model),
+      dropStaleModelSteps(dropOutdatedRuleSteps(saved, request.report), request.options.model),
       request.options.strongModel,
     ),
   );
@@ -326,6 +350,7 @@ export async function runSetup(request: SetupRequest): Promise<SimeConfig> {
   await runStep(context, "directories", () => createDataDirectories(context));
   await runStep(context, "knowledge", () => createKnowledgeBase(context));
   await runStep(context, "config", () => writeConfig(context));
+  await persist(context, { rulesVersion: SETUP_RULES_VERSION });
   await runStep(context, "smoke", () => runSmokeTest(context));
   await setupBrowser(context);
   return buildConfig(context.state);

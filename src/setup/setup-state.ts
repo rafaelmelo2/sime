@@ -24,8 +24,16 @@ export const SETUP_STEPS = [
 export const SetupStepSchema = z.enum(SETUP_STEPS);
 export type SetupStep = z.infer<typeof SetupStepSchema>;
 
+/**
+ * Versão das regras que escolhem janela e device dos embeddings. Subiu para 2
+ * com o ADR 0008 (embeddings na GPU acima de 4 GB, janela descontando o
+ * espaço deles): estado de versão anterior refaz essas escolhas.
+ */
+export const SETUP_RULES_VERSION = 2;
+
 export const SetupStateSchema = z.object({
   version: z.literal(1),
+  rulesVersion: z.number().int().positive().optional(),
   completed: z.array(SetupStepSchema),
   variant: RuntimeVariantSchema.optional(),
   serverBinary: z.string().optional(),

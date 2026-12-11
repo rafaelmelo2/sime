@@ -117,6 +117,32 @@ test("setup anterior à Fase 2 regrava a config com o embedding", async () => {
   expect((await loadConfig(paths))?.embedding?.id).toBe("qwen3-embedding-0.6b");
 });
 
+test("setup feito com regras antigas recalcula janela e embeddings sem refazer o runtime", async () => {
+  const sixGiB: HardwareInfo = {
+    ...hardware,
+    gpus: [{ name: "GTX 1660 SUPER", vramMiB: 6144, driverVersion: "595.95" }],
+  };
+  const deps = makeDeps({ detectHardware: async () => sixGiB });
+  await runSetup(request(async () => {}, deps));
+  const state = await loadSetupState(paths);
+  // Como ficou a config desta máquina antes do ADR 0008: 64k e gpu-assist, sem rulesVersion.
+  const legacyModel = state.localModel && { ...state.localModel, contextTokens: 65_536 };
+  const legacyEmbedding = state.embedding && { ...state.embedding, device: "gpu-assist" as const };
+  await saveSetupState(paths, {
+    ...state,
+    rulesVersion: undefined,
+    localModel: legacyModel,
+    embedding: legacyEmbedding,
+  });
+  lines = [];
+  const config = await runSetup(request(async () => {}, deps));
+  expect(config.localModel.contextTokens).toBe(32_768);
+  expect(config.embedding?.device).toBe("gpu");
+  expect(calls.runtime).toBe(1);
+  expect(lines.some((line) => line.startsWith("As regras de janela"))).toBe(true);
+  expect((await loadSetupState(paths)).rulesVersion).toBe(2);
+});
+
 test("retoma após falha no smoke sem refazer runtime nem download", async () => {
   const deps = makeDeps();
   await expect(
